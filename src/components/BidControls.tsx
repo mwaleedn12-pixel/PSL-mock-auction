@@ -67,53 +67,38 @@ export const BidControls: React.FC = () => {
   const maxOverseasAllowed = currentActingFranchise?.maxOverseas || 7;
   const overseasSlotsLeft = Math.max(0, maxOverseasAllowed - currentOverseas.length);
 
-  // Spectator View
-  if (role === "spectator" || !currentActingFranchise) {
+  // Spectator View — read-only, no bidding, no team switching
+  if (role === "spectator") {
     return (
-      <>
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-4">
-          <ShieldAlert className="w-8 h-8 text-amber-500 mx-auto" />
-          <div>
-            <h4 className="text-slate-900 font-black text-base">Spectator Stream (Read-Only)</h4>
-            <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              You are watching the live auction. To place bids and manage a franchise, select an available team below.
-            </p>
-          </div>
-
-          <div className="pt-2">
-            <button
-              onClick={() => switchRoleDirectly("team_owner", "iu")}
-              className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider shadow flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
-            >
-              <Gavel className="w-4 h-4" />
-              <span>⚡ Unlock Bidding as Islamabad United (IU)</span>
-            </button>
-          </div>
-
-          <div className="pt-2">
-            <span className="text-[11px] font-bold text-slate-500 block mb-2">
-              Or Select Another Franchise to Test:
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {franchises.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => switchRoleDirectly("team_owner", f.id)}
-                  style={{ borderColor: `${f.primaryColor}88` }}
-                  className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center gap-2 justify-center transition-all"
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: f.primaryColor }}
-                  />
-                  <span>{f.shortName}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+      <div className={`border rounded-2xl p-6 text-center shadow-sm space-y-3 transition-colors ${
+        isDark ? "bg-slate-900/80 border-slate-800" : "bg-white border-slate-200"
+      }`}>
+        <ShieldAlert className="w-8 h-8 text-blue-400 mx-auto" />
+        <div>
+          <h4 className={`font-black text-base ${isDark ? "text-white" : "text-slate-900"}`}>
+            Spectator Stream (Read-Only)
+          </h4>
+          <p className={`text-xs mt-1 max-w-sm mx-auto ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+            You are watching the live auction. Bids, player results and squad updates are shown in real-time.
+          </p>
         </div>
-        <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
-      </>
+        <div className={`text-xs font-semibold px-3 py-2 rounded-xl border inline-block ${
+          isDark ? "bg-blue-950/50 border-blue-700/40 text-blue-300" : "bg-blue-50 border-blue-200 text-blue-700"
+        }`}>
+          👁️ Spectator Mode — No bidding access
+        </div>
+      </div>
+    );
+  }
+
+  // No franchise selected (edge case)
+  if (!currentActingFranchise) {
+    return (
+      <div className={`border rounded-2xl p-6 text-center shadow-sm transition-colors ${
+        isDark ? "bg-slate-900/80 border-slate-800 text-slate-400" : "bg-white border-slate-200 text-slate-500"
+      }`}>
+        <p className="text-xs font-semibold">No franchise selected.</p>
+      </div>
     );
   }
 
@@ -225,12 +210,15 @@ export const BidControls: React.FC = () => {
             <span className="text-amber-900 font-bold">
               ⚠️ Auction is currently {auctionStatus.toLowerCase()}.
             </span>
-            <button
-              onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
-              className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-black hover:bg-emerald-500 transition-colors shadow"
-            >
-              {auctionStatus === "Paused" ? "Resume Auction" : "Start Live Auction"}
-            </button>
+            {/* Only admin can start/resume auction */}
+            {role === "admin" && (
+              <button
+                onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
+                className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-black hover:bg-emerald-500 transition-colors shadow"
+              >
+                {auctionStatus === "Paused" ? "Resume Auction" : "Start Live Auction"}
+              </button>
+            )}
           </div>
         )}
         <button

@@ -169,8 +169,8 @@ const DEFAULT_SETTINGS: AuctionSettings = {
   unsoldDiscountPercent: 0,
 };
 
-const STORAGE_KEY = "psl_12_mock_auction_state_v2";
-const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v2";
+const STORAGE_KEY = "psl_12_mock_auction_state_v3";
+const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v3";
 
 const AuctionContext = createContext<AuctionContextType | undefined>(undefined);
 
