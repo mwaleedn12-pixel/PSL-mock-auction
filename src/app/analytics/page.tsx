@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { exportAuctionToExcel, exportAuctionToCSV, generateAuctionPDF } from "@/lib/export";
 import {
   BarChart,
@@ -334,10 +335,7 @@ export default function AnalyticsAndReportsPage() {
               {squadAnalysis.map((entry) => (
                 <tr key={entry.franchise.id} className="hover:bg-slate-800/40">
                   <td className="p-3 flex items-center gap-2">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: entry.franchise.primaryColor }}
-                    />
+                    <FranchiseLogo franchise={entry.franchise} size={22} className="rounded-md shrink-0" />
                     <strong className="text-white">{entry.franchise.name}</strong>
                   </td>
                   <td className="p-3 text-center font-bold text-slate-200">{entry.squadCount}</td>

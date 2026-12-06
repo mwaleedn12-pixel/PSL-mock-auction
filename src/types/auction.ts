@@ -76,6 +76,7 @@ export interface Franchise {
   name: string;
   shortName: string;
   city: string;
+  /** Local franchise crest asset in /public/team-logos. */
   logo: string;
   primaryColor: string;
   secondaryColor: string;

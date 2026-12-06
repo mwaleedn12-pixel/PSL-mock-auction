@@ -6,6 +6,7 @@ import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { INITIAL_PLAYERS } from "@/data/initialPlayers";
 import { exportAuctionToExcel, exportPlayersToCsv, exportSquadsToCsv } from "@/lib/export";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Sliders,
   Play,
@@ -779,10 +780,7 @@ export default function AdminControlPanelPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 truncate">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: f.primaryColor }}
-                    />
+                    <FranchiseLogo franchise={f} size={36} className="rounded-lg" />
                     <div className="truncate">
                       <p className="font-black text-slate-900 truncate">{f.name}</p>
                       <p className="text-[11px] text-slate-500 truncate">
@@ -1097,7 +1095,7 @@ export default function AdminControlPanelPage() {
                 {franchises.map((f) => (
                   <div key={f.id} className="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
                     <div className="flex items-center gap-1.5 truncate">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.primaryColor }} />
+                      <FranchiseLogo franchise={f} size={22} className="rounded-md shrink-0" />
                       <span className="font-bold text-slate-800 truncate">{f.name}</span>
                     </div>
                     <span className="text-[10px] font-mono text-emerald-700 font-bold shrink-0">{formatPKR(f.remainingPurse)}</span>

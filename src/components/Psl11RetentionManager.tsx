@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { PSL_11_SQUADS, Psl11SquadPlayer } from "@/data/psl11Squads";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Award,
   Sparkles,
@@ -117,7 +118,7 @@ export const Psl11RetentionManager: React.FC = () => {
                   : "bg-slate-950/50 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-slate-200"
               }`}
             >
-              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: f.primaryColor }} />
+              <FranchiseLogo franchise={f} size={24} className="rounded-md shrink-0" />
               <span>{f.name}</span>
               {count > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">

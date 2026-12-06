@@ -5,6 +5,7 @@ import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { PlayingXIModal } from "@/components/PlayingXIModal";
 import { Psl11RetentionManager } from "@/components/Psl11RetentionManager";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Users,
   Shield,
@@ -128,11 +129,9 @@ export default function SquadsPage() {
                   ? "bg-slate-900 text-white border-emerald-500 shadow-md shadow-emerald-500/20"
                   : "bg-slate-950/60 text-slate-400 border-slate-800 hover:border-slate-700"
               }`}
+              style={isActive ? { borderColor: f.secondaryColor, boxShadow: `0 6px 18px ${f.primaryColor}35` } : undefined}
             >
-              <span
-                className="w-2.5 h-2.5 rounded-full"
-                style={{ backgroundColor: f.primaryColor }}
-              />
+              <FranchiseLogo franchise={f} size={28} className="rounded-md" />
               <span>{f.shortName}</span>
               {isMyTeam && (
                 <span className="text-[9px] bg-emerald-500 text-slate-950 px-1 rounded font-black">
@@ -148,14 +147,9 @@ export default function SquadsPage() {
       </div>
 
       {/* Selected Team Profile Summary */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="bg-slate-900/90 border rounded-3xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6" style={{ borderColor: `${currentFranchise.primaryColor}77`, backgroundImage: `linear-gradient(110deg, ${currentFranchise.primaryColor}18, transparent 60%, ${currentFranchise.secondaryColor}10)` }}>
         <div className="flex items-center gap-4">
-          <div
-            className="w-14 h-14 rounded-2xl flex items-center justify-center font-black text-white text-xl shadow"
-            style={{ backgroundColor: currentFranchise.primaryColor }}
-          >
-            {currentFranchise.shortName}
-          </div>
+          <FranchiseLogo franchise={currentFranchise} size={58} className="rounded-2xl" />
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-black text-white">{currentFranchise.name}</h2>

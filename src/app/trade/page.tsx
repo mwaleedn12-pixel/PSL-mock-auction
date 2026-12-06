@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   ArrowLeftRight,
   Shield,
@@ -122,7 +123,7 @@ export default function TradeCentrePage() {
                   {/* From Team Offering */}
                   <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: fromTeam?.primaryColor }} />
+                      {fromTeam && <FranchiseLogo franchise={fromTeam} size={22} className="rounded-md" />}
                       <span className="text-xs font-black text-white">{fromTeam?.name} Offers:</span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -141,7 +142,7 @@ export default function TradeCentrePage() {
                   {/* To Team Offering */}
                   <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: toTeam?.primaryColor }} />
+                      {toTeam && <FranchiseLogo franchise={toTeam} size={22} className="rounded-md" />}
                       <span className="text-xs font-black text-white">Requests from {toTeam?.name}:</span>
                     </div>
                     <div className="flex items-center justify-between">

@@ -5,6 +5,7 @@ import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { PlayingXIModal } from "@/components/PlayingXIModal";
 import { PlayerDetailModal } from "@/components/PlayerDetailModal";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { Player } from "@/types/auction";
 import {
   Shield,
@@ -125,10 +126,7 @@ export default function FranchiseDashboardPage() {
                   : "border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-900"
               }`}
             >
-              <span
-                className="w-3 h-3 rounded-full shrink-0"
-                style={{ backgroundColor: f.primaryColor }}
-              />
+              <FranchiseLogo franchise={f} size={30} className="rounded-lg" />
               <span>{f.name}</span>
               {f.ownerName && (
                 <span className={`text-[10px] font-medium opacity-75 hidden sm:inline`}>
@@ -143,8 +141,12 @@ export default function FranchiseDashboardPage() {
       {/* 2. Franchise Master Header Banner */}
       <div
         className={`rounded-3xl p-6 sm:p-8 border shadow-xl relative overflow-hidden transition-all ${
-          isDark ? "bg-slate-900/90 border-slate-800 text-white" : "bg-white border-slate-200 text-slate-900 shadow-sm"
+          isDark ? "bg-slate-900/90 text-white" : "bg-white text-slate-900 shadow-sm"
         }`}
+        style={{
+          borderColor: `${franchise.primaryColor}88`,
+          backgroundImage: `linear-gradient(120deg, ${franchise.primaryColor}18, transparent 48%, ${franchise.secondaryColor}14)`,
+        }}
       >
         <div
           className="absolute -top-32 -right-32 w-80 h-80 rounded-full blur-3xl opacity-20 pointer-events-none"
@@ -153,12 +155,7 @@ export default function FranchiseDashboardPage() {
 
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
           <div className="flex items-center gap-4">
-            <div
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center font-black text-white text-2xl sm:text-3xl shadow-xl shrink-0"
-              style={{ backgroundColor: franchise.primaryColor }}
-            >
-              {franchise.shortName}
-            </div>
+            <FranchiseLogo franchise={franchise} size={76} className="rounded-2xl sm:!h-20 sm:!w-20" />
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`text-xs font-bold uppercase tracking-wider ${isDark ? "text-slate-400" : "text-slate-500"}`}>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Shield,
   CheckCircle,
@@ -165,12 +166,7 @@ export default function JoinAuctionPage() {
       {role === "team_owner" && activeFranchise && (
         <div className="p-4 px-6 rounded-2xl bg-emerald-50 border-2 border-emerald-400 flex flex-wrap items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm text-white shadow"
-              style={{ backgroundColor: activeFranchise.primaryColor }}
-            >
-              {activeFranchise.shortName}
-            </div>
+            <FranchiseLogo franchise={activeFranchise} size={40} className="rounded-xl" />
             <div>
               <p className="text-xs text-emerald-700 font-bold uppercase tracking-wider">Active Command</p>
               <h3 className="text-base font-black text-slate-900">
@@ -222,17 +218,12 @@ export default function JoinAuctionPage() {
                 {/* Team Top Accent Bar */}
                 <div
                   className="absolute top-0 left-0 right-0 h-1.5"
-                  style={{ backgroundColor: f.primaryColor }}
+                  style={{ background: `linear-gradient(90deg, ${f.primaryColor}, ${f.secondaryColor})` }}
                 />
 
                 <div>
                   <div className="flex items-start justify-between gap-2 mt-1">
-                    <div
-                      className="w-12 h-12 rounded-xl flex items-center justify-center font-black text-base text-white shadow-md border border-white/20 shrink-0"
-                      style={{ backgroundColor: f.primaryColor }}
-                    >
-                      {f.shortName}
-                    </div>
+                    <FranchiseLogo franchise={f} size={48} className="rounded-xl" />
 
                     <div>
                       {isMyTeam ? (
@@ -328,12 +319,9 @@ export default function JoinAuctionPage() {
                   Selected Franchise
                 </label>
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs text-white"
-                    style={{ backgroundColor: franchises.find((f) => f.id === selectedFranchiseId)?.primaryColor }}
-                  >
-                    {franchises.find((f) => f.id === selectedFranchiseId)?.shortName}
-                  </div>
+                  {franchises.find((f) => f.id === selectedFranchiseId) && (
+                    <FranchiseLogo franchise={franchises.find((f) => f.id === selectedFranchiseId)!} size={34} className="rounded-lg" />
+                  )}
                   <span className="font-black text-slate-900">
                     {franchises.find((f) => f.id === selectedFranchiseId)?.name}
                   </span>

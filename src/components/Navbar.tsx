@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import { AudioToggle } from "./AudioToggle";
 import { AuthModal } from "./AuthModal";
+import { FranchiseLogo } from "./FranchiseLogo";
 import { formatPKR } from "@/lib/rules";
 import {
   Gavel,
@@ -185,12 +186,7 @@ export const Navbar: React.FC = () => {
                 {role === "admin" ? (
                   <Crown className="w-3.5 h-3.5 text-amber-400" />
                 ) : role === "team_owner" && activeFranchise ? (
-                  <div
-                    className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] text-white font-black shrink-0"
-                    style={{ backgroundColor: activeFranchise.primaryColor }}
-                  >
-                    {activeFranchise.shortName.substring(0, 2)}
-                  </div>
+                  <FranchiseLogo franchise={activeFranchise} size={20} className="rounded-md" />
                 ) : (
                   <Eye className="w-3.5 h-3.5" />
                 )}

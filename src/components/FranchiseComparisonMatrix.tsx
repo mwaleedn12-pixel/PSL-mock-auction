@@ -3,6 +3,7 @@
 import React from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Coins,
   Users,
@@ -88,12 +89,7 @@ export const FranchiseComparisonMatrix: React.FC = () => {
                 >
                   {/* Franchise Identity */}
                   <td className="py-3 px-3 flex items-center gap-2.5">
-                    <div
-                      className="w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs text-white shadow-xs shrink-0"
-                      style={{ backgroundColor: f.primaryColor }}
-                    >
-                      {f.shortName}
-                    </div>
+                    <FranchiseLogo franchise={f} size={28} className="rounded-lg shrink-0" />
                     <div>
                       <div className="flex items-center gap-1.5">
                         <span className="text-slate-900 font-bold">{f.name}</span>

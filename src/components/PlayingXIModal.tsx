@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Franchise, Player } from "@/types/auction";
 import { formatPKR, validatePlayingXI } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { Shield, Check, X, AlertCircle, Award, Sparkles, UserCheck } from "lucide-react";
 
 interface PlayingXIModalProps {
@@ -65,12 +66,7 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-base shadow"
-              style={{ backgroundColor: franchise.primaryColor }}
-            >
-              {franchise.shortName}
-            </div>
+            <FranchiseLogo franchise={franchise} size={40} className="rounded-xl" />
             <div>
               <h3 className="text-xl font-black text-white">{franchise.name} - Playing XI Builder</h3>
               <p className="text-xs text-slate-400">

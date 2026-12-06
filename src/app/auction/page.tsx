@@ -11,6 +11,7 @@ import { RtmModal } from "@/components/RtmModal";
 import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOverlay";
 import { LiveAuctionActivityFeed } from "@/components/LiveAuctionActivityFeed";
 import { AudioToggle } from "@/components/AudioToggle";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { getWhatsAppShareUrl, exportAuctionToExcel, exportPlayersToCsv, exportSquadsToCsv } from "@/lib/export";
@@ -207,15 +208,14 @@ export default function LiveAuctionArenaPage() {
       {role === "team_owner" && activeFranchise ? (
         <div className={`border rounded-2xl p-3 px-4 shadow-sm flex flex-wrap items-center justify-between gap-3 transition-colors ${
           isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
-        }`}>
+        }`}
+        style={{
+          borderColor: `${activeFranchise.primaryColor}66`,
+          backgroundImage: `linear-gradient(100deg, ${activeFranchise.primaryColor}18, transparent 62%, ${activeFranchise.secondaryColor}12)`,
+        }}>
           {/* Left: Active Franchise, Owner Identity & Financials */}
           <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm text-white shadow border border-white/20 shrink-0"
-              style={{ backgroundColor: activeFranchise.primaryColor }}
-            >
-              {activeFranchise.shortName}
-            </div>
+            <FranchiseLogo franchise={activeFranchise} size={42} className="rounded-xl" />
             <div>
               <div className="flex items-center gap-2">
                 <h2 className={`text-sm font-black ${isDark ? "text-white" : "text-slate-900"}`}>{activeFranchise.name}</h2>
@@ -622,7 +622,7 @@ export default function LiveAuctionArenaPage() {
                 return (
                   <div key={f.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="w-3 h-3 rounded-full" style={{ backgroundColor: f.primaryColor }} />
+                      <FranchiseLogo franchise={f} size={24} className="rounded-md" />
                       <strong className="text-slate-900 text-sm">{f.name}</strong>
                     </div>
 

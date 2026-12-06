@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { Gavel, CheckCircle2, XCircle, Sparkles, Trophy, X } from "lucide-react";
 
 export const AuctionAnnouncementOverlay: React.FC = () => {
@@ -127,12 +128,7 @@ export const AuctionAnnouncementOverlay: React.FC = () => {
               }}
             >
               <div className="flex items-center justify-center gap-2.5">
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs text-white shadow"
-                  style={{ backgroundColor: franchise.primaryColor }}
-                >
-                  {franchise.shortName}
-                </div>
+                <FranchiseLogo franchise={franchise} size={32} className="rounded-lg" />
                 <h4 className="text-lg font-black text-white tracking-tight">{franchise.name}</h4>
               </div>
 

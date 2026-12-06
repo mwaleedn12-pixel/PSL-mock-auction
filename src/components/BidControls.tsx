@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
 import { AuthModal } from "./AuthModal";
+import { FranchiseLogo } from "./FranchiseLogo";
 import {
   Gavel,
   Slash,
@@ -145,12 +146,7 @@ export const BidControls: React.FC = () => {
         isDark ? "border-slate-800" : "border-slate-100"
       }`}>
         <div className="flex items-center gap-2.5">
-          <div
-            className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs text-white shadow-sm border border-white/20 shrink-0"
-            style={{ backgroundColor: currentActingFranchise.primaryColor }}
-          >
-            {currentActingFranchise.shortName}
-          </div>
+          <FranchiseLogo franchise={currentActingFranchise} size={34} className="rounded-xl" />
           <div>
             <div className="flex items-center gap-1.5">
               <h4 className={`text-sm font-black ${isDark ? "text-white" : "text-slate-900"}`}>{currentActingFranchise.name}</h4>

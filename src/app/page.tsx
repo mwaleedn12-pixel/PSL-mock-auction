@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   Gavel,
   Eye,
@@ -314,14 +315,13 @@ export default function LandingPage() {
                       ? "border-emerald-500/40 bg-emerald-950/40"
                       : "border-slate-800 bg-slate-900/40"
                   }`}
+                  style={{
+                    borderColor: `${f.primaryColor}66`,
+                    background: `linear-gradient(145deg, ${f.primaryColor}20, ${f.secondaryColor}12)`,
+                  }}
                   title={f.isClaimed ? `${f.name} — ${f.ownerName}` : `${f.name} — Available`}
                 >
-                  <div
-                    className="w-8 h-8 rounded-lg mx-auto flex items-center justify-center text-white text-[10px] font-black mb-1 shadow"
-                    style={{ backgroundColor: f.primaryColor }}
-                  >
-                    {f.shortName}
-                  </div>
+                  <FranchiseLogo franchise={f} size={34} className="mx-auto mb-1 rounded-lg" />
                   <span
                     className={`text-[9px] font-bold ${
                       f.isClaimed ? "text-emerald-400" : "text-slate-500"
@@ -576,12 +576,7 @@ export default function LandingPage() {
                               : "border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-500/50 hover:text-white"
                           }`}
                         >
-                          <div
-                            className="w-7 h-7 rounded-lg mx-auto flex items-center justify-center text-white text-[10px] font-black mb-1"
-                            style={{ backgroundColor: f.primaryColor }}
-                          >
-                            {f.shortName}
-                          </div>
+                          <FranchiseLogo franchise={f} size={30} className="mx-auto mb-1 rounded-lg" />
                           <span className="block truncate">{f.shortName}</span>
                           {f.isClaimed && f.ownerName && (
                             <span className="text-[8px] text-slate-500">Taken</span>
@@ -605,12 +600,7 @@ export default function LandingPage() {
             {ownerStep === "name" && selectedF && (
               <>
                 <div className="flex items-center gap-3 mb-6">
-                  <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-white text-sm shadow-lg border-2 border-white/10"
-                    style={{ backgroundColor: selectedF.primaryColor }}
-                  >
-                    {selectedF.shortName}
-                  </div>
+                  <FranchiseLogo franchise={selectedF} size={48} className="rounded-2xl" />
                   <div>
                     <h2 className="text-xl font-black text-white">{selectedF.name}</h2>
                     <p className="text-slate-400 text-xs">Enter your name to claim ownership</p>
