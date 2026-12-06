@@ -92,7 +92,6 @@ export interface Franchise {
   playingXI?: string[];
   captainId?: string;
   viceCaptainId?: string;
-  privatePasskey: string;
   // RTM (Right to Match) Cards
   rtmCardsLeft?: number;
   initialRtmCards?: number;

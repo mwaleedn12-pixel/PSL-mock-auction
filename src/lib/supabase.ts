@@ -81,14 +81,10 @@ export async function saveRemoteAuctionState(
   if (!client) return false;
 
   try {
-    const { error } = await client.from("psl_auction_rooms").upsert(
-      {
-        room_id: roomId,
-        state: state,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "room_id" }
-    );
+    const { error } = await client.rpc("psl_save_auction_state", {
+      p_room_id: roomId,
+      p_state: state,
+    });
 
     if (error) {
       console.warn("Supabase saveRemoteAuctionState warning:", error.message);

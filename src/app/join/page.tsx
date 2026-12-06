@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { formatPKR } from "@/lib/rules";
 import {
   Shield,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 
 export default function JoinAuctionPage() {
+  const router = useRouter();
   const {
     franchises,
     claimFranchise,
@@ -29,10 +32,17 @@ export default function JoinAuctionPage() {
     settings,
     auctionStatus,
     switchRoleDirectly,
+    loginWithAccount,
+    registerTeamOwner,
   } = useAuction();
 
   const [selectedFranchiseId, setSelectedFranchiseId] = useState<string | null>(null);
   const [ownerNameInput, setOwnerNameInput] = useState<string>("");
+  const [ownerEmailInput, setOwnerEmailInput] = useState("");
+  const [ownerPasswordInput, setOwnerPasswordInput] = useState("");
+  const [inviteCodeInput, setInviteCodeInput] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -48,7 +58,7 @@ export default function JoinAuctionPage() {
     setOwnerNameInput(f.ownerName || "");
   };
 
-  const handleConfirmClaim = (e: React.FormEvent) => {
+  const handleConfirmClaim = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFranchiseId) return;
     if (!ownerNameInput.trim()) {
@@ -56,14 +66,26 @@ export default function JoinAuctionPage() {
       return;
     }
 
-    const res = claimFranchise(selectedFranchiseId, ownerNameInput.trim());
+    const res = isSupabaseConfigured()
+      ? await registerTeamOwner(ownerEmailInput, ownerPasswordInput, ownerNameInput.trim(), inviteCodeInput, selectedFranchiseId)
+      : claimFranchise(selectedFranchiseId, ownerNameInput.trim());
     if (!res.success) {
       setErrorMessage(res.message);
     } else {
       setSuccessMessage(res.message);
       setSelectedFranchiseId(null);
+      if (isSupabaseConfigured()) router.push("/auction");
       setTimeout(() => setSuccessMessage(null), 4000);
     }
+  };
+
+  const handleOwnerLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    const res = await loginWithAccount(loginEmail, loginPassword, "team_owner");
+    if (!res.success && res.message.startsWith("Account signed in.")) setSuccessMessage(res.message);
+    else if (!res.success) setErrorMessage(res.message);
+    else router.push("/auction");
   };
 
   return (
@@ -78,7 +100,9 @@ export default function JoinAuctionPage() {
             Select Your PSL 12 Franchise
           </h1>
           <p className="mt-2 text-sm sm:text-base text-emerald-100 font-medium">
-            First-Come First-Serve Team Ownership: Select an available franchise, enter your name, and take command of the purse and live bidding strategy!
+            {isSupabaseConfigured()
+              ? "Create an owner account with the one-time invitation issued for your franchise."
+              : "Demo mode: select an available franchise and claim it for this browser session."}
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -121,6 +145,20 @@ export default function JoinAuctionPage() {
             Enter Auction Now →
           </Link>
         </div>
+      )}
+
+      {isSupabaseConfigured() && role !== "team_owner" && (
+        <form onSubmit={handleOwnerLogin} className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Owner email</label>
+            <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900" autoComplete="username" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Password</label>
+            <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900" autoComplete="current-password" />
+          </div>
+          <button type="submit" className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white font-black text-xs">Sign in as owner</button>
+        </form>
       )}
 
       {/* Currently Claimed Summary Bar if user is an owner */}
@@ -282,6 +320,8 @@ export default function JoinAuctionPage() {
               </button>
             </div>
 
+            {errorMessage && <p role="alert" className="mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">{errorMessage}</p>}
+
             <form onSubmit={handleConfirmClaim} className="mt-4 space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
@@ -300,6 +340,21 @@ export default function JoinAuctionPage() {
                 </div>
               </div>
 
+              {isSupabaseConfigured() && <>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">One-time franchise invitation</label>
+                  <input type="text" required value={inviteCodeInput} onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())} autoComplete="off" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 font-mono tracking-wider" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Account email</label>
+                  <input type="email" required value={ownerEmailInput} onChange={(e) => setOwnerEmailInput(e.target.value)} autoComplete="email" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Password (10+ characters)</label>
+                  <input type="password" minLength={10} required value={ownerPasswordInput} onChange={(e) => setOwnerPasswordInput(e.target.value)} autoComplete="new-password" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900" />
+                </div>
+              </>}
+
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
                   Your Full Name (Owner Name) <span className="text-red-500">*</span>
@@ -314,7 +369,7 @@ export default function JoinAuctionPage() {
                   autoFocus
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  This name will be broadcast to all franchises and admin when placing bids.
+                  {isSupabaseConfigured() ? "This name is linked to your secure owner account." : "This name appears in the local demo auction."}
                 </p>
               </div>
 

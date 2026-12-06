@@ -28,7 +28,6 @@ import {
   isSupabaseConfigured,
   fetchRemoteAuctionState,
   saveRemoteAuctionState,
-  broadcastSupabaseEvent,
   recordSupabaseBid,
   DEFAULT_ROOM_ID,
 } from "@/lib/supabase";
@@ -39,6 +38,9 @@ interface AuctionContextType {
   role: UserRole;
   authenticatedFranchiseId: string | null;
   activeFranchise: Franchise | undefined;
+  loginWithAccount: (email: string, password: string, expectedRole: "admin" | "team_owner") => Promise<{ success: boolean; message: string }>;
+  registerTeamOwner: (email: string, password: string, name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
+  issueFranchiseInvite: (franchiseId: string) => Promise<{ success: boolean; code?: string; message: string }>;
   loginAsAdmin: (password: string) => { success: boolean; message: string };
   loginAsTeamOwner: (passkey: string, roomCode?: string) => { success: boolean; message: string };
   logoutToSpectator: () => void;
@@ -175,9 +177,9 @@ const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v3";
 const AuctionContext = createContext<AuctionContextType | undefined>(undefined);
 
 export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Authentication & RBAC (Isolated per browser tab/session - defaults to Islamabad United for immediate testing)
-  const [role, setRole] = useState<UserRole>("team_owner");
-  const [authenticatedFranchiseId, setAuthenticatedFranchiseId] = useState<string | null>("iu");
+  // Each new tab starts in read-only mode until the user deliberately joins a team.
+  const [role, setRole] = useState<UserRole>("spectator");
+  const [authenticatedFranchiseId, setAuthenticatedFranchiseId] = useState<string | null>(null);
 
   // Core Auction Shared State
   const [rulePreset, setRulePresetState] = useState<RulePreset>("PSL11");
@@ -235,7 +237,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const supabaseChannelRef = useRef<RealtimeChannel | null>(null);
+  const privateChannelRef = useRef<RealtimeChannel | null>(null);
   const supabaseSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const privateStateLoadedRef = useRef(false);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const isHydratedRef = useRef<boolean>(false);
   const lastFinalizedIdxRef = useRef<number | null>(null);
@@ -259,7 +263,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (syncData.tradeOffers) setTradeOffers(syncData.tradeOffers as TradeOffer[]);
     if (syncData.eventLogs) setEventLogs(syncData.eventLogs as AuctionEventLog[]);
     if ("rtmState" in syncData) setRtmState(syncData.rtmState as RtmState | null);
-    if (syncData.messages) setMessages(syncData.messages as AuctionMessage[]);
+    if (syncData.messages) {
+      const publicMessages = syncData.messages as AuctionMessage[];
+      setMessages((current) => [...current.filter((message) => message.channel === "owners"), ...publicMessages]);
+    }
     if (syncData.adminUser) setAdminUser(syncData.adminUser as AdminUser);
   }, []);
 
@@ -275,10 +282,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } catch {}
     }
 
-    // 2. Cloud Realtime across all internet users/devices via Supabase
-    if (supabaseChannelRef.current) {
-      broadcastSupabaseEvent(supabaseChannelRef.current, "STATE_SYNC", data);
-    }
+    // Cross-device sync uses database changes, never user-supplied public
+    // Realtime broadcasts that could forge state updates.
   }, []);
 
   // Save shared state to LocalStorage and debounced Supabase Cloud DB
@@ -304,16 +309,31 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         adminUser,
       };
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
+        const localState = isSupabaseConfigured()
+          ? { ...stateToSave, watchlists: [], messages: messages.filter((message) => message.channel === "spectators") }
+          : stateToSave;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
       } catch {}
 
       // Supabase cloud persistence (debounced by 800ms to prevent flooding)
-      if (isSupabaseConfigured()) {
+      if (isSupabaseConfigured() && role !== "spectator") {
         if (supabaseSaveTimeoutRef.current) {
           clearTimeout(supabaseSaveTimeoutRef.current);
         }
+        const publicState = {
+          ...stateToSave,
+          watchlists: [],
+          messages: messages.filter((message) => message.channel === "spectators"),
+        };
         supabaseSaveTimeoutRef.current = setTimeout(() => {
-          saveRemoteAuctionState(stateToSave);
+          void saveRemoteAuctionState(publicState);
+          if (role === "team_owner" && privateStateLoadedRef.current && authenticatedFranchiseId) {
+            const client = getSupabase();
+            if (client) {
+              const ownWatchlist = watchlists.filter((item) => item.franchiseId === authenticatedFranchiseId);
+              void client.rpc("psl_save_my_watchlist", { p_watchlist: ownWatchlist });
+            }
+          }
         }, 800);
       }
     }
@@ -335,6 +355,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     isTimerRunning,
     messages,
     adminUser,
+    role,
+    authenticatedFranchiseId,
+    watchlists,
   ]);
 
   useEffect(() => {
@@ -344,27 +367,35 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Load state from LocalStorage and SessionStorage on mount
   useEffect(() => {
     if (typeof window !== "undefined") {
-      // 1. Restore tab session authentication (isolated from other tabs)
-      try {
-        const sessionAuth = sessionStorage.getItem(AUTH_SESSION_KEY);
-        if (sessionAuth) {
-          const parsedAuth = JSON.parse(sessionAuth);
-          if (parsedAuth.role) setRole(parsedAuth.role);
-          if (parsedAuth.authenticatedFranchiseId !== undefined) {
-            setAuthenticatedFranchiseId(parsedAuth.authenticatedFranchiseId);
+      // Secure cloud mode trusts only Supabase Auth + a database role record.
+      if (!isSupabaseConfigured()) {
+        try {
+          const sessionAuth = sessionStorage.getItem(AUTH_SESSION_KEY);
+          if (sessionAuth) {
+            const parsedAuth = JSON.parse(sessionAuth);
+            if (parsedAuth.role) setRole(parsedAuth.role);
+            if (parsedAuth.authenticatedFranchiseId !== undefined) {
+              setAuthenticatedFranchiseId(parsedAuth.authenticatedFranchiseId);
+            }
+          } else {
+            setRole("spectator");
+            setAuthenticatedFranchiseId(null);
           }
-        } else {
-          // No saved session — start as spectator, user must choose role from landing page
-          setRole("spectator");
-          setAuthenticatedFranchiseId(null);
-        }
-      } catch {}
+        } catch {}
+      } else {
+        setRole("spectator");
+        setAuthenticatedFranchiseId(null);
+      }
 
       // 2. Load shared room state from LocalStorage
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
+          if (saved) {
         try {
           const parsed = JSON.parse(saved);
+          if (isSupabaseConfigured()) {
+            parsed.watchlists = [];
+            parsed.messages = (parsed.messages || []).filter((message: AuctionMessage) => message.channel === "spectators");
+          }
           if (parsed.franchises) setFranchises(parsed.franchises);
           if (parsed.players) setPlayers(parsed.players);
           if (parsed.auctionStatus) setAuctionStatus(parsed.auctionStatus);
@@ -389,53 +420,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // 3. Check URL query parameters for instant franchise link join or spectator mode
       try {
         const urlParams = new URLSearchParams(window.location.search);
-        const joinKey = urlParams.get("join") || urlParams.get("passkey") || urlParams.get("code");
-        const teamId = urlParams.get("team");
         const requestedRole = urlParams.get("role");
-
-        if (joinKey) {
-          const cleanKey = joinKey.trim().toUpperCase();
-          const matched = INITIAL_FRANCHISES.find(
-            (f) =>
-              f.privatePasskey.toUpperCase() === cleanKey ||
-              f.id.toUpperCase() === cleanKey ||
-              f.shortName.toUpperCase() === cleanKey ||
-              (f.id === "raw" &&
-                (cleanKey === "RPZ-2027" ||
-                  cleanKey === "RAW-2027" ||
-                  cleanKey === "RPZ" ||
-                  cleanKey === "RAW"))
-          );
-          if (matched) {
-            setRole("team_owner");
-            setAuthenticatedFranchiseId(matched.id);
-            sessionStorage.setItem(
-              AUTH_SESSION_KEY,
-              JSON.stringify({ role: "team_owner", authenticatedFranchiseId: matched.id })
-            );
-          }
-        } else if (teamId) {
-          const matched = INITIAL_FRANCHISES.find(
-            (f) =>
-              f.id.toLowerCase() === teamId.toLowerCase() ||
-              (f.id === "raw" && (teamId.toLowerCase() === "rpz" || teamId.toLowerCase() === "rawalpindiz"))
-          );
-          if (matched) {
-            setRole("team_owner");
-            setAuthenticatedFranchiseId(matched.id);
-            sessionStorage.setItem(
-              AUTH_SESSION_KEY,
-              JSON.stringify({ role: "team_owner", authenticatedFranchiseId: matched.id })
-            );
-          }
-        } else if (requestedRole === "admin" || urlParams.get("admin") === "true") {
-          setRole("admin");
-          setAuthenticatedFranchiseId(null);
-          sessionStorage.setItem(
-            AUTH_SESSION_KEY,
-            JSON.stringify({ role: "admin", authenticatedFranchiseId: null })
-          );
-        } else if (requestedRole === "spectator") {
+        // URLs can request public spectator mode, but cannot grant owner or
+        // auctioneer privileges. Those roles require the in-app join/login flow.
+        if (requestedRole === "spectator") {
           setRole("spectator");
           setAuthenticatedFranchiseId(null);
           sessionStorage.setItem(
@@ -447,30 +435,27 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       // 4. Initialize cross-tab BroadcastChannel
       try {
-        const bc = new BroadcastChannel("psl_auction_sync_channel_v2");
-        broadcastChannelRef.current = bc;
-        bc.onmessage = (event) => {
-          if (event.data?.type === "STATE_SYNC") {
-            const syncData = event.data.payload;
-            if (syncData) applySyncedState(syncData);
-          } else if (event.data?.type === "REQUEST_SYNC") {
-            // New tab joined, provide current state
-            try {
-              const currentSaved = localStorage.getItem(STORAGE_KEY);
-              if (currentSaved) {
-                const parsed = JSON.parse(currentSaved);
-                bc.postMessage({ type: "STATE_SYNC", payload: parsed });
-              }
-            } catch {}
-          }
-        };
-
-        // Emit sync request to get active room state from any active admin or peer tab
-        bc.postMessage({ type: "REQUEST_SYNC" });
+        if (!isSupabaseConfigured()) {
+          const bc = new BroadcastChannel("psl_auction_sync_channel_v2");
+          broadcastChannelRef.current = bc;
+          bc.onmessage = (event) => {
+            if (event.data?.type === "STATE_SYNC") {
+              const syncData = event.data.payload;
+              if (syncData) applySyncedState(syncData);
+            } else if (event.data?.type === "REQUEST_SYNC") {
+              try {
+                const currentSaved = localStorage.getItem(STORAGE_KEY);
+                if (currentSaved) bc.postMessage({ type: "STATE_SYNC", payload: JSON.parse(currentSaved) });
+              } catch {}
+            }
+          };
+          bc.postMessage({ type: "REQUEST_SYNC" });
+        }
       } catch {}
 
       // 5. Cross-window/cross-tab Storage Event Listener
       const handleStorageEvent = (event: StorageEvent) => {
+        if (isSupabaseConfigured()) return;
         if (event.key === STORAGE_KEY && event.newValue) {
           try {
             const parsed = JSON.parse(event.newValue);
@@ -479,12 +464,90 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       };
 
-      window.addEventListener("storage", handleStorageEvent);
+      if (!isSupabaseConfigured()) window.addEventListener("storage", handleStorageEvent);
 
       // 6. Initialize Supabase Cloud Realtime Channel (Global Multi-Device Synchronization)
+      let authSubscription: { unsubscribe: () => void } | null = null;
       if (isSupabaseConfigured()) {
         const client = getSupabase();
         if (client) {
+          const toOwnerMessage = (row: any): AuctionMessage => ({
+            id: String(row.id),
+            senderId: String(row.sender_id),
+            senderName: String(row.sender_name),
+            senderRole: row.sender_role,
+            franchiseId: row.franchise_id || undefined,
+            franchiseName: franchises.find((team) => team.id === row.franchise_id)?.name,
+            channel: "owners",
+            text: String(row.message),
+            timestamp: new Date(row.created_at).getTime(),
+          });
+          const restoreRole = async (userId: string | null) => {
+            if (!userId) {
+              setRole("spectator");
+              setAuthenticatedFranchiseId(null);
+              setWatchlists([]);
+              setMessages((current) => current.filter((message) => message.channel === "spectators"));
+              privateStateLoadedRef.current = false;
+              if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
+              return;
+            }
+            const { data: profile } = await client.from("psl_user_roles")
+              .select("role, franchise_id, display_name")
+              .eq("user_id", userId)
+              .maybeSingle();
+            if (!profile || !["admin", "team_owner"].includes(profile.role)) {
+              setRole("spectator");
+              setAuthenticatedFranchiseId(null);
+              setWatchlists([]);
+              setMessages((current) => current.filter((message) => message.channel === "spectators"));
+              privateStateLoadedRef.current = false;
+              if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
+              return;
+            }
+            setRole(profile.role);
+            setAuthenticatedFranchiseId(profile.role === "team_owner" ? profile.franchise_id : null);
+            privateStateLoadedRef.current = profile.role !== "team_owner";
+            if (profile.role === "team_owner" && profile.franchise_id) {
+              setFranchises((current) => current.map((team) => team.id === profile.franchise_id
+                ? { ...team, isClaimed: true, ownerName: profile.display_name || team.ownerName }
+                : team));
+              const { data: privateData } = await client.from("psl_private_team_state")
+                .select("watchlists").eq("franchise_id", profile.franchise_id).maybeSingle();
+              setWatchlists((privateData?.watchlists as WatchlistItem[] | undefined) || []);
+              privateStateLoadedRef.current = true;
+            }
+            const { data: privateMessages } = await client.from("psl_auction_owner_messages")
+              .select("*").order("created_at", { ascending: true });
+            const mappedMessages = (privateMessages || []).map(toOwnerMessage);
+            setMessages((current) => [...current.filter((message) => message.channel === "spectators"), ...mappedMessages]);
+
+            if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
+            const privateChannel = client.channel(`psl_private_room_${profile.role === "team_owner" ? profile.franchise_id : "auctioneer"}`)
+              .on("postgres_changes", { event: "*", schema: "public", table: "psl_auction_owner_messages" }, (payload) => {
+                if (payload.eventType === "INSERT" && payload.new) {
+                  const added = toOwnerMessage(payload.new);
+                  setMessages((current) => current.some((message) => message.id === added.id) ? current : [...current, added]);
+                } else if (payload.eventType === "DELETE" && payload.old) {
+                  setMessages((current) => current.filter((message) => message.id !== String(payload.old.id)));
+                }
+              });
+            if (profile.role === "team_owner" && profile.franchise_id) {
+              privateChannel.on("postgres_changes", {
+                event: "*", schema: "public", table: "psl_private_team_state", filter: `franchise_id=eq.${profile.franchise_id}`,
+              }, (payload) => {
+                if (payload.new) setWatchlists((payload.new as { watchlists?: WatchlistItem[] }).watchlists || []);
+              });
+            }
+            privateChannel.subscribe();
+            privateChannelRef.current = privateChannel;
+          };
+          client.auth.getSession().then(({ data }) => restoreRole(data.session?.user.id || null));
+          const { data: authChange } = client.auth.onAuthStateChange((_event, session) => {
+            window.setTimeout(() => restoreRole(session?.user.id || null), 0);
+          });
+          authSubscription = authChange.subscription;
+
           // Fetch existing remote auction room state from database
           fetchRemoteAuctionState().then((remoteState) => {
             if (remoteState) {
@@ -498,11 +561,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           });
 
           channel
-            .on("broadcast", { event: "STATE_SYNC" }, (event) => {
-              if (event.payload) {
-                applySyncedState(event.payload as Record<string, unknown>);
-              }
-            })
             .on(
               "postgres_changes",
               {
@@ -535,9 +593,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (supabaseChannelRef.current) {
           supabaseChannelRef.current.unsubscribe();
         }
+        if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
         if (supabaseSaveTimeoutRef.current) {
           clearTimeout(supabaseSaveTimeoutRef.current);
         }
+        authSubscription?.unsubscribe();
       };
     }
   }, []);
@@ -548,6 +608,87 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const activeFranchise = authenticatedFranchiseId
     ? franchises.find((f) => f.id === authenticatedFranchiseId)
     : undefined;
+
+  const loginWithAccount = async (email: string, password: string, expectedRole: "admin" | "team_owner") => {
+    const client = getSupabase();
+    if (!client) return { success: false, message: "Secure accounts require Supabase to be configured." };
+    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error || !data.user) return { success: false, message: error?.message || "Sign-in failed." };
+    const { data: profile, error: profileError } = await client
+      .from("psl_user_roles")
+      .select("role, franchise_id, display_name")
+      .eq("user_id", data.user.id)
+      .maybeSingle();
+    if (profileError || !profile) {
+      if (expectedRole === "team_owner") {
+        setRole("spectator");
+        setAuthenticatedFranchiseId(null);
+        return { success: false, message: "Account signed in. Use the one-time franchise invitation to finish owner setup." };
+      }
+      await client.auth.signOut();
+      return { success: false, message: "This account has no auctioneer role. Ask the project owner to provision access." };
+    }
+    if (profile.role !== expectedRole) {
+      await client.auth.signOut();
+      return { success: false, message: "This account is not assigned to that role. Ask the auctioneer to check your access." };
+    }
+    setRole(profile.role);
+    const franchiseId = profile.role === "team_owner" ? profile.franchise_id : null;
+    setAuthenticatedFranchiseId(franchiseId);
+    if (franchiseId) {
+      setFranchises((current) => current.map((team) => team.id === franchiseId
+        ? { ...team, isClaimed: true, ownerName: profile.display_name || team.ownerName }
+        : team));
+    }
+    return { success: true, message: profile.role === "admin" ? "Auctioneer signed in." : `Signed in for ${franchiseId?.toUpperCase()}.` };
+  };
+
+  const registerTeamOwner = async (email: string, password: string, name: string, inviteCode: string, expectedFranchiseId: string) => {
+    const client = getSupabase();
+    if (!client) return { success: false, message: "Secure team registration requires Supabase to be configured." };
+    if (password.length < 10) return { success: false, message: "Use a password with at least 10 characters." };
+    const { data: sessionData } = await client.auth.getSession();
+    if (sessionData.session && sessionData.session.user.email?.toLowerCase() !== email.trim().toLowerCase()) {
+      return { success: false, message: "Sign in with the same email address used for this owner account." };
+    }
+    if (!sessionData.session) {
+      const { data, error } = await client.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { data: { display_name: name.trim() } },
+      });
+      if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
+      if (!data.session) return { success: false, message: "Confirm your email, then sign in here and claim this invitation." };
+    }
+    const { data: franchiseId, error: claimError } = await client.rpc("psl_claim_franchise", {
+      p_code: inviteCode.trim().toUpperCase(),
+      p_display_name: name.trim(),
+      p_franchise_id: expectedFranchiseId,
+    });
+    if (claimError || !franchiseId) {
+      return { success: false, message: claimError?.message || "This invitation could not be claimed." };
+    }
+    setRole("team_owner");
+    setAuthenticatedFranchiseId(franchiseId);
+    privateStateLoadedRef.current = true;
+    setWatchlists([]);
+    setFranchises((current) => current.map((team) => team.id === franchiseId
+      ? { ...team, isClaimed: true, ownerName: name.trim() }
+      : team));
+    await client.auth.refreshSession();
+    return { success: true, message: `Your account is now linked to ${franchiseId.toUpperCase()}.` };
+  };
+
+  const issueFranchiseInvite = async (franchiseId: string) => {
+    const client = getSupabase();
+    if (!client) return { success: false, message: "Configure Supabase to issue secure invitations." };
+    const { data, error } = await client.rpc("psl_issue_franchise_invite", {
+      p_franchise_id: franchiseId,
+      p_hours: 72,
+    });
+    if (error || !data) return { success: false, message: error?.message || "Could not create invitation." };
+    return { success: true, code: String(data), message: "One-time invite created. Copy it now; it will not be shown again." };
+  };
 
   // Helper to add event log
   const addLog = (
@@ -566,51 +707,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   // --- Authentication Handlers (Isolated to current tab session) ---
-  const loginAsAdmin = (password: string) => {
-    if (password === "admin123" || password === "admin" || password === "psl12") {
-      setRole("admin");
-      setAuthenticatedFranchiseId(null);
-      if (typeof window !== "undefined") {
-        try {
-          sessionStorage.setItem(
-            AUTH_SESSION_KEY,
-            JSON.stringify({ role: "admin", authenticatedFranchiseId: null })
-          );
-        } catch {}
-      }
-      addLog("admin", "Super Administrator logged in.");
-      return { success: true, message: "Welcome Super Administrator! Auction control unlocked." };
-    }
-    return { success: false, message: "Invalid Admin password. (Hint: default is admin123 or psl2027)" };
+  const loginAsAdmin = (_password: string) => {
+    return { success: false, message: "Auctioneer access requires a provisioned Supabase account. Configure Supabase to enable it." };
   };
 
-  const signupAdmin = (email: string, pass: string, name: string) => {
-    if (!email || !pass || !name) {
-      return { success: false, message: "All fields are required." };
-    }
-    const newAdmin: AdminUser = {
-      id: `admin-${Date.now()}`,
-      email: email.trim(),
-      name: name.trim(),
-      createdAt: Date.now(),
-    };
-    setAdminUser(newAdmin);
-    setRole("admin");
-    setAuthenticatedFranchiseId(null);
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.setItem(
-          AUTH_SESSION_KEY,
-          JSON.stringify({ role: "admin", authenticatedFranchiseId: null, adminUser: newAdmin })
-        );
-      } catch {}
-    }
-    broadcastSync({ adminUser: newAdmin });
-    addLog("admin", `Admin registered: ${name} (${email})`);
-    return { success: true, message: `Admin account created! Welcome ${name}.` };
+  const signupAdmin = (_email: string, _pass: string, _name: string) => {
+    return { success: false, message: "Public auctioneer signup is disabled. Provision the auctioneer in Supabase Auth." };
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
+    if (isSupabaseConfigured()) {
+      return { success: false, message: "Use a one-time franchise invitation to create a secure owner account." };
+    }
     const f = franchises.find((t) => t.id === franchiseId);
     if (!f) return { success: false, message: "Franchise not found." };
     if (f.isClaimed && f.ownerName && f.ownerName.toLowerCase() !== ownerName.toLowerCase()) {
@@ -658,15 +766,41 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const sendMessage = (channel: "owners" | "spectators", text: string) => {
     if (!text.trim()) return;
+    if (isSupabaseConfigured() && role === "spectator") return;
+    // Spectators can only post to the public stream, even if a stale UI state
+    // or a direct caller asks for the owners channel.
+    const allowedChannel = role === "spectator" ? "spectators" : channel;
     const currentTeam = franchises.find((f) => f.id === authenticatedFranchiseId);
+    if (isSupabaseConfigured() && allowedChannel === "owners") {
+      if (role !== "admin" && role !== "team_owner") return;
+      const client = getSupabase();
+      if (!client) return;
+      void client.rpc("psl_post_owner_message", { p_message: text.trim() }).then(({ data, error }) => {
+        if (error || !data) return;
+        const row = data as { id: string; sender_id: string; sender_role: "admin" | "team_owner"; franchise_id: string | null; sender_name: string; message: string; created_at: string };
+        const added: AuctionMessage = {
+          id: row.id,
+          senderId: row.sender_id,
+          senderName: row.sender_name,
+          senderRole: row.sender_role,
+          franchiseId: row.franchise_id || undefined,
+          franchiseName: franchises.find((team) => team.id === row.franchise_id)?.name,
+          channel: "owners",
+          text: row.message,
+          timestamp: new Date(row.created_at).getTime(),
+        };
+        setMessages((current) => current.some((message) => message.id === added.id) ? current : [...current, added]);
+      });
+      return;
+    }
     const newMsg: AuctionMessage = {
       id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       senderId: role === "admin" ? "admin" : (currentTeam?.id || "spectator"),
-      senderName: role === "admin" ? (adminUser?.name || "Super Admin") : (currentTeam ? `${currentTeam.name} (${currentTeam.ownerName || "Owner"})` : "Fan / Spectator"),
+      senderName: role === "admin" ? (adminUser?.name || "Auctioneer") : (currentTeam?.ownerName || "Fan / Spectator"),
       senderRole: role,
       franchiseId: currentTeam?.id,
       franchiseName: currentTeam?.name,
-      channel,
+      channel: allowedChannel,
       text: text.trim(),
       timestamp: Date.now(),
     };
@@ -676,6 +810,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const deleteMessage = (messageId: string) => {
+    if (isSupabaseConfigured()) {
+      if (role !== "admin") return;
+      const target = messages.find((message) => message.id === messageId);
+      const client = getSupabase();
+      if (target?.channel === "owners") {
+        if (client) void client.rpc("psl_delete_owner_message", { p_message_id: messageId });
+      } else {
+        const updatedMessages = messages.filter((message) => message.id !== messageId);
+        setMessages(updatedMessages);
+      }
+      return;
+    }
     const updatedMessages = messages.filter((m) => m.id !== messageId);
     setMessages(updatedMessages);
     broadcastSync({ messages: updatedMessages });
@@ -717,40 +863,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addLog("admin", `Admin added new player to auction pool: ${newPlayer.name} (${newPlayer.category})`);
   };
 
-  const loginAsTeamOwner = (passkey: string, roomCode?: string) => {
-    const cleanKey = passkey.trim().toUpperCase();
-    const matchedFranchise = franchises.find(
-      (f) =>
-        f.privatePasskey.toUpperCase() === cleanKey ||
-        f.id.toUpperCase() === cleanKey ||
-        f.shortName.toUpperCase() === cleanKey ||
-        (f.id === "raw" &&
-          (cleanKey === "RPZ-2027" ||
-            cleanKey === "RAW-2027" ||
-            cleanKey === "RPZ" ||
-            cleanKey === "RAW"))
-    );
-
-    if (matchedFranchise) {
-      setRole("team_owner");
-      setAuthenticatedFranchiseId(matchedFranchise.id);
-      if (typeof window !== "undefined") {
-        try {
-          sessionStorage.setItem(
-            AUTH_SESSION_KEY,
-            JSON.stringify({ role: "team_owner", authenticatedFranchiseId: matchedFranchise.id })
-          );
-        } catch {}
-      }
-      addLog("admin", `${matchedFranchise.name} Team Owner joined room.`);
-      return { success: true, message: `Access granted! You are logged in as Team Owner of ${matchedFranchise.name}.` };
-    }
-    return { success: false, message: "Invalid Team Passkey. Please verify the code provided by the Admin." };
+  const loginAsTeamOwner = (_passkey: string, _roomCode?: string) => {
+    return { success: false, message: "Use the owner email and password created with your one-time franchise invitation." };
   };
 
   const logoutToSpectator = () => {
+    if (isSupabaseConfigured()) void getSupabase()?.auth.signOut();
     setRole("spectator");
     setAuthenticatedFranchiseId(null);
+    setWatchlists([]);
+    setMessages((current) => current.filter((message) => message.channel === "spectators"));
+    privateStateLoadedRef.current = false;
+    if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
     if (typeof window !== "undefined") {
       try {
         sessionStorage.setItem(
@@ -762,6 +886,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const switchRoleDirectly = (newRole: UserRole, franchiseId?: string) => {
+    if (isSupabaseConfigured() && newRole !== "spectator") return;
+    if (isSupabaseConfigured() && newRole === "spectator") {
+      logoutToSpectator();
+      return;
+    }
     setRole(newRole);
     const targetFranchiseId = newRole === "team_owner" ? (franchiseId || "iu") : null;
     setAuthenticatedFranchiseId(targetFranchiseId);
@@ -2194,6 +2323,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         role,
         authenticatedFranchiseId,
         activeFranchise,
+        loginWithAccount,
+        registerTeamOwner,
+        issueFranchiseInvite,
         loginAsAdmin,
         loginAsTeamOwner,
         logoutToSpectator,

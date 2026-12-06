@@ -1,18 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useAuction } from "@/context/AuctionContext";
 import {
   Shield,
   Crown,
   Eye,
-  Key,
-  Lock,
   LogOut,
   X,
   CheckCircle,
   AlertCircle,
-  Users,
 } from "lucide-react";
 
 interface AuthModalProps {
@@ -24,53 +22,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const {
     role,
     activeFranchise,
-    franchises,
-    settings,
-    loginAsAdmin,
-    loginAsTeamOwner,
     logoutToSpectator,
   } = useAuction();
 
   const [tab, setTab] = useState<"team" | "admin" | "spectator">("team");
-  const [adminPassword, setAdminPassword] = useState("");
-  const [teamPasskey, setTeamPasskey] = useState("");
-  const [roomCode, setRoomCode] = useState(settings.roomCode || "PSL12-AUCTION-2027");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
-
-  const handleAdminSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    const res = loginAsAdmin(adminPassword);
-    if (res.success) {
-      setSuccessMessage(res.message);
-      setAdminPassword("");
-      setTimeout(() => {
-        setSuccessMessage(null);
-        onClose();
-      }, 1000);
-    } else {
-      setErrorMessage(res.message);
-    }
-  };
-
-  const handleTeamSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    const res = loginAsTeamOwner(teamPasskey, roomCode);
-    if (res.success) {
-      setSuccessMessage(res.message);
-      setTeamPasskey("");
-      setTimeout(() => {
-        setSuccessMessage(null);
-        onClose();
-      }, 1000);
-    } else {
-      setErrorMessage(res.message);
-    }
-  };
 
   const handleSpectatorClick = () => {
     logoutToSpectator();
@@ -88,7 +47,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div>
             <h3 className="text-lg font-black text-white">Role-Based Access</h3>
-            <p className="text-xs text-slate-400">Join as Team Owner, Admin, or Spectator</p>
+            <p className="text-xs text-slate-400">Team owner, auctioneer, or spectator access</p>
           </div>
           <button
             onClick={onClose}
@@ -114,7 +73,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 {role === "team_owner" && activeFranchise
                   ? `Team Owner (${activeFranchise.shortName})`
                   : role === "admin"
-                  ? "Super Administrator"
+                  ? "Auctioneer"
                   : "Spectator (Public Read-Only)"}
               </span>
             </div>
@@ -156,7 +115,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            Super Admin
+            Auctioneer
           </button>
           <button
             onClick={() => {
@@ -189,83 +148,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         {/* Tab 1: Team Owner Login Form */}
         {tab === "team" && (
-          <form onSubmit={handleTeamSubmit} className="space-y-3.5 text-xs">
-            <div>
-              <label className="block text-slate-400 font-bold mb-1">Auction Room ID</label>
-              <input
-                type="text"
-                value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value)}
-                placeholder="e.g. PSL12-AUCTION-2027"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-400 font-bold mb-1">
-                Private Team Passkey (Sent by Admin)
-              </label>
-              <input
-                type="text"
-                required
-                value={teamPasskey}
-                onChange={(e) => setTeamPasskey(e.target.value)}
-                placeholder="e.g. LQ-2027, IU-2027, KK-2027"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-amber-400 font-mono text-sm tracking-wider uppercase focus:outline-none focus:border-emerald-500"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">
-                Enter your franchise private passkey to participate in bidding and manage your squad.
-              </p>
-            </div>
-
-            {/* Quick Demo Helper Dropdown for convenience */}
-            <div className="pt-1">
-              <span className="text-[10px] text-slate-500 block mb-1">Demo Quick Key:</span>
-              <select
-                onChange={(e) => setTeamPasskey(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-[11px] text-slate-300 focus:outline-none"
-              >
-                <option value="">Select a team key to test...</option>
-                {franchises.map((f) => (
-                  <option key={f.id} value={f.privatePasskey}>
-                    {f.name} ({f.privatePasskey})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase tracking-wider transition-colors shadow-lg shadow-emerald-500/20 mt-2"
-            >
-              Unlock Franchise Dashboard & Bidding
-            </button>
-          </form>
+          <div className="space-y-3.5 text-xs">
+            <p className="text-slate-300 leading-relaxed">Team passkeys have been retired. Owners now use an email account and a one-time invitation linked to their franchise.</p>
+            <Link href="/join" onClick={onClose} className="block w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase tracking-wider text-center transition-colors shadow-lg shadow-emerald-500/20 mt-2">
+              Open Team Join Page
+            </Link>
+          </div>
         )}
 
         {/* Tab 2: Admin Login Form */}
         {tab === "admin" && (
-          <form onSubmit={handleAdminSubmit} className="space-y-3.5 text-xs">
-            <div>
-              <label className="block text-slate-400 font-bold mb-1">Administrator Password</label>
-              <input
-                type="password"
-                required
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Enter admin password (default: admin123)"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">Default password: <code className="text-amber-400">admin123</code></p>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase tracking-wider transition-colors shadow-lg shadow-amber-500/20 mt-2"
-            >
-              Access Admin Control Room
-            </button>
-          </form>
+          <div className="space-y-3.5 text-xs">
+            <p className="text-slate-300 leading-relaxed">Auctioneer access uses an account provisioned for this auction room.</p>
+            <Link href="/admin" onClick={onClose} className="block w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase tracking-wider text-center transition-colors shadow-lg shadow-amber-500/20 mt-2">
+              Open Auctioneer Sign In
+            </Link>
+          </div>
         )}
 
         {/* Tab 3: Spectator */}

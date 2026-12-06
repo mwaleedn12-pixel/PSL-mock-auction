@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuction } from "@/context/AuctionContext";
 import { PlayerCard } from "@/components/PlayerCard";
@@ -12,6 +12,7 @@ import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOver
 import { LiveAuctionActivityFeed } from "@/components/LiveAuctionActivityFeed";
 import { AudioToggle } from "@/components/AudioToggle";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { getWhatsAppShareUrl, exportAuctionToExcel, exportPlayersToCsv, exportSquadsToCsv } from "@/lib/export";
 import {
   Gavel,
@@ -107,6 +108,10 @@ export default function LiveAuctionArenaPage() {
   const [chatChannel, setChatChannel] = useState<"owners" | "spectators">(
     role === "team_owner" || role === "admin" ? "owners" : "spectators"
   );
+  const visibleChatChannel = role === "spectator" ? "spectators" : chatChannel;
+  useEffect(() => {
+    setChatChannel(role === "spectator" ? "spectators" : "owners");
+  }, [role]);
   const [chatMessageInput, setChatMessageInput] = useState("");
 
   // Player search & filter
@@ -149,7 +154,7 @@ export default function LiveAuctionArenaPage() {
   const handleSendChatMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMessageInput.trim()) return;
-    sendMessage(chatChannel, chatMessageInput.trim());
+    sendMessage(visibleChatChannel, chatMessageInput.trim());
     setChatMessageInput("");
   };
 
@@ -250,24 +255,6 @@ export default function LiveAuctionArenaPage() {
             >
               {themeMode === "broadcast_dark" ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5 text-slate-700" />}
             </button>
-
-            {auctionStatus !== "Live" ? (
-              <button
-                onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white transition-colors shadow"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{auctionStatus === "Paused" ? "Resume" : "Start"}</span>
-              </button>
-            ) : (
-              <button
-                onClick={pauseAuction}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 transition-colors"
-              >
-                <Pause className="w-3.5 h-3.5" />
-                <span>Pause</span>
-              </button>
-            )}
 
             {currentPlayer && (
               <button
@@ -444,7 +431,7 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <Heart className="w-3.5 h-3.5" />
-          <span>4. Player List &amp; Wishlist ({myWatchlist.length})</span>
+          <span>{role === "team_owner" ? `4. My Player Watchlist (${myWatchlist.length})` : "4. Player Board"}</span>
         </button>
 
         <button
@@ -468,7 +455,7 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          <span>6. Live Chat ({messages.length})</span>
+          <span>6. {role === "spectator" ? "Public Chat" : "Live Chat"} ({messages.filter((message) => role === "spectator" ? message.channel === "spectators" : true).length})</span>
         </button>
 
         <button
@@ -985,15 +972,15 @@ export default function LiveAuctionArenaPage() {
             </div>
 
             <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-              <button
+              {role !== "spectator" && <button
                 onClick={() => setChatChannel("owners")}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${chatChannel === "owners" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
+                className={`px-3 py-1.5 rounded-lg transition-colors ${visibleChatChannel === "owners" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
               >
                 🔒 Owners &amp; Admin
-              </button>
+              </button>}
               <button
                 onClick={() => setChatChannel("spectators")}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${chatChannel === "spectators" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
+                className={`px-3 py-1.5 rounded-lg transition-colors ${visibleChatChannel === "spectators" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
               >
                 📢 Public Spectators
               </button>
@@ -1002,7 +989,7 @@ export default function LiveAuctionArenaPage() {
 
           {/* Message Stream */}
           <div className="h-72 overflow-y-auto space-y-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
-            {messages.filter(m => m.channel === chatChannel).map((msg) => (
+            {messages.filter(m => m.channel === visibleChatChannel).map((msg) => (
               <div key={msg.id} className="p-2.5 rounded-xl bg-white border border-slate-200 shadow-xs">
                 <div className="flex items-center justify-between text-[11px] mb-1">
                   <div className="flex items-center gap-1.5 font-bold">
@@ -1034,10 +1021,12 @@ export default function LiveAuctionArenaPage() {
           </div>
 
           {/* Send Message Input */}
-          <form onSubmit={handleSendChatMessage} className="flex gap-2 text-xs">
+          {isSupabaseConfigured() && role === "spectator" ? (
+            <p className="text-xs text-slate-500 rounded-xl border border-slate-200 bg-slate-50 p-3">Spectator access is read-only. Sign in as a team owner to join the chat.</p>
+          ) : <form onSubmit={handleSendChatMessage} className="flex gap-2 text-xs">
             <input
               type="text"
-              placeholder={`Send message in ${chatChannel === "owners" ? "Owners & Admin Room" : "Public Stream"}...`}
+              placeholder={`Send message in ${visibleChatChannel === "owners" ? "Owners & Admin Room" : "Public Stream"}...`}
               value={chatMessageInput}
               onChange={(e) => setChatMessageInput(e.target.value)}
               className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-emerald-500"
@@ -1049,7 +1038,7 @@ export default function LiveAuctionArenaPage() {
               <Send className="w-3.5 h-3.5" />
               <span>Send</span>
             </button>
-          </form>
+          </form>}
         </div>
       )}
 

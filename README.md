@@ -121,6 +121,18 @@ npm start
 3. Framework Preset will automatically detect **Next.js**.
 4. Click **Deploy**!
 
+## 🔐 Secure Multi-User Setup
+
+The app has three roles: public spectators, team owners, and the auctioneer. Real privileged accounts require Supabase; without Supabase the app runs as a local demo and cannot sign in an auctioneer.
+
+1. Create a Supabase project and run `supabase/schema.sql`, then `supabase/role_security.sql` in the SQL Editor, in that order.
+2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local` and your deployment environment. Do not add a service-role key to the browser app.
+3. Create the auctioneer user in Supabase Authentication. Then run the provisioning statement at the bottom of `role_security.sql`, replacing the example email with the auctioneer email.
+4. Sign in to the Auctioneer Room, open the franchise lobby, and generate a one-time invite for each team. Share each code privately; it expires after 72 hours and can be used once.
+5. Team owners open `/join`, choose their franchise, and register with the invite code. Spectators can open the public auction link without an account.
+
+Supabase Auth email confirmation can stay enabled. Owners confirm their email, sign in on `/join`, then enter their invite code to complete the franchise claim. Auction state writes are checked by database role and team. Watchlists are stored per franchise under RLS, and owner-channel messages use a separate authenticated table. Public room state omits both. Spectators have read-only access in secure cloud mode.
+
 ---
 
 ## 📄 License

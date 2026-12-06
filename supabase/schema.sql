@@ -4,7 +4,7 @@
 -- Instructions:
 -- 1. Open your Supabase Dashboard: https://supabase.com/dashboard
 -- 2. Select your project and navigate to the "SQL Editor" tab (left sidebar).
--- 3. Click "New query", paste the entire contents of this file, and click "Run".
+-- 3. Run this file, then run role_security.sql in a second SQL Editor tab.
 -- 4. Copy your Project URL & Anon Public Key from Settings -> API.
 -- 5. Add them to Vercel Environment Variables or your local .env.local file.
 -- =========================================================================
@@ -57,30 +57,19 @@ ALTER TABLE public.psl_auction_rooms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.psl_auction_bids ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.psl_auction_events ENABLE ROW LEVEL SECURITY;
 
--- 6. RLS Policies: Allow public read and write for live mock auction participants
+-- 6. RLS starts read-only. Apply role_security.sql immediately after this
+-- file to install authenticated role policies and secure RPCs.
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_rooms" ON public.psl_auction_rooms;
 CREATE POLICY "Allow public read access to psl_auction_rooms"
 ON public.psl_auction_rooms FOR SELECT USING (true);
-
-DROP POLICY IF EXISTS "Allow public insert/update to psl_auction_rooms" ON public.psl_auction_rooms;
-CREATE POLICY "Allow public insert/update to psl_auction_rooms"
-ON public.psl_auction_rooms FOR ALL USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_bids" ON public.psl_auction_bids;
 CREATE POLICY "Allow public read access to psl_auction_bids"
 ON public.psl_auction_bids FOR SELECT USING (true);
 
-DROP POLICY IF EXISTS "Allow public insert to psl_auction_bids" ON public.psl_auction_bids;
-CREATE POLICY "Allow public insert to psl_auction_bids"
-ON public.psl_auction_bids FOR INSERT WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_events" ON public.psl_auction_events;
 CREATE POLICY "Allow public read access to psl_auction_events"
 ON public.psl_auction_events FOR SELECT USING (true);
-
-DROP POLICY IF EXISTS "Allow public insert to psl_auction_events" ON public.psl_auction_events;
-CREATE POLICY "Allow public insert to psl_auction_events"
-ON public.psl_auction_events FOR INSERT WITH CHECK (true);
 
 -- 7. Enable Supabase Realtime Replication for Instant Multi-Device Synchronization
 ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_rooms;

@@ -46,7 +46,7 @@ export const Navbar: React.FC = () => {
     { href: "/franchise", label: "Franchises", icon: Shield },
     { href: "/squads", label: "Squads & XI", icon: UserCheck },
     { href: "/analytics", label: "Analytics", icon: BarChart3 },
-    { href: "/admin", label: "Admin Room", icon: Sliders },
+    { href: "/admin", label: "Auctioneer Room", icon: Sliders },
   ];
 
   const ownerLinks = [
@@ -196,10 +196,10 @@ export const Navbar: React.FC = () => {
                 )}
                 <span className="hidden sm:inline">
                   {role === "admin"
-                    ? "Admin"
+                    ? "Auctioneer"
                     : role === "team_owner" && activeFranchise
                     ? `${activeFranchise.shortName}`
-                    : "Viewer"}
+                    : "Spectator"}
                 </span>
               </div>
 
@@ -221,6 +221,18 @@ export const Navbar: React.FC = () => {
               <AudioToggle />
             </div>
           </div>
+          <nav aria-label="Main navigation" className="md:hidden flex items-center gap-1 overflow-x-auto border-t border-slate-200/70 py-2 no-scrollbar">
+            {navLinks.map((link) => {
+              const Icon = link.icon;
+              const isActive = pathname === link.href;
+              return (
+                <Link key={link.href} href={link.href} className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors ${isActive ? (isDark ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-emerald-50 text-emerald-800 border border-emerald-200") : isDark ? "text-slate-300 hover:bg-slate-900" : "text-slate-600 hover:bg-slate-50"}`}>
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </header>
 

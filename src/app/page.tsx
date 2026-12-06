@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   Gavel,
   Eye,
@@ -32,6 +33,7 @@ export default function LandingPage() {
     highestBid,
     timer,
     loginAsAdmin,
+    loginWithAccount,
     claimFranchise,
     switchRoleDirectly,
     activeFranchise,
@@ -63,12 +65,13 @@ export default function LandingPage() {
   const totalClaimed = franchises.filter((f) => f.isClaimed).length;
 
   // --- ADMIN LOGIN ---
-  const handleAdminLogin = (e: React.FormEvent) => {
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    // loginAsAdmin takes only password in this codebase
-    const res = loginAsAdmin(adminPassword);
+    const res = isSupabaseConfigured()
+      ? await loginWithAccount(adminEmail, adminPassword, "admin")
+      : loginAsAdmin(adminPassword);
     setLoading(false);
     if (res.success) {
       setSuccess("Welcome, Admin! Redirecting...");
@@ -207,7 +210,7 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 w-full max-w-3xl">
             {/* FRANCHISE OWNER */}
             <button
-              onClick={() => setMode("owner")}
+              onClick={() => isSupabaseConfigured() ? router.push("/join") : setMode("owner")}
               className="group relative overflow-hidden rounded-3xl border-2 border-emerald-500/30 bg-gradient-to-b from-emerald-950/80 to-slate-950/80 p-6 text-left hover:border-emerald-500/70 hover:shadow-2xl hover:shadow-emerald-500/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
             >
               <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -255,12 +258,12 @@ export default function LandingPage() {
                 <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                   <Crown className="w-7 h-7 text-amber-400" />
                 </div>
-                <h3 className="text-lg font-black text-white mb-1">Admin</h3>
+                <h3 className="text-lg font-black text-white mb-1">Auctioneer</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Control the auction room, manage players, rules and franchises.
                 </p>
                 <div className="mt-4 flex items-center gap-1 text-amber-400 text-xs font-black group-hover:gap-2 transition-all">
-                  Admin Login <ArrowRight className="w-3.5 h-3.5" />
+                  Auctioneer Login <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </div>
             </button>
@@ -328,7 +331,7 @@ export default function LandingPage() {
                 <Crown className="w-6 h-6 text-amber-400" />
               </div>
               <div>
-                <h2 className="text-xl font-black text-white">Admin Login</h2>
+                <h2 className="text-xl font-black text-white">Auctioneer Login</h2>
                 <p className="text-slate-400 text-xs">PSL Auction Control Room</p>
               </div>
             </div>
@@ -347,6 +350,19 @@ export default function LandingPage() {
             )}
 
             <form onSubmit={handleAdminLogin} className="space-y-4">
+              {isSupabaseConfigured() && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 mb-1.5">Auctioneer Email</label>
+                  <input
+                    type="email"
+                    placeholder="auctioneer@example.com"
+                    value={adminEmail}
+                    onChange={(e) => setAdminEmail(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 text-white text-sm font-semibold outline-none"
+                    required
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-400 mb-1.5">
                   Admin Password
@@ -360,7 +376,7 @@ export default function LandingPage() {
                   autoFocus
                   required
                 />
-                <p className="text-slate-600 text-[11px] mt-1">Default: admin123</p>
+                {!isSupabaseConfigured() && <p className="text-slate-600 text-[11px] mt-1">Offline demo mode only. Configure Supabase for real accounts.</p>}
               </div>
 
               <button
@@ -368,7 +384,7 @@ export default function LandingPage() {
                 disabled={loading}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm uppercase tracking-wider transition-all disabled:opacity-50 shadow-lg shadow-amber-500/20"
               >
-                {loading ? "Verifying..." : "Enter Admin Room"}
+                {loading ? "Verifying..." : "Enter Auctioneer Room"}
               </button>
             </form>
           </div>

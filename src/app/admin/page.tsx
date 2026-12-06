@@ -49,8 +49,8 @@ import {
 export default function AdminControlPanelPage() {
   const {
     role,
-    loginAsAdmin,
-    signupAdmin,
+    loginWithAccount,
+    issueFranchiseInvite,
     adminUser,
     auctionStatus,
     settings,
@@ -80,15 +80,15 @@ export default function AdminControlPanelPage() {
   } = useAuction();
 
   // Authentication State for Admin Login / Signup
-  const [authTab, setAuthTab] = useState<"login" | "signup">("login");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
-  const [adminName, setAdminName] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Admin Dashboard Active Tab
   const [adminTab, setAdminTab] = useState<"setup" | "rules" | "lobby" | "live" | "trades" | "reports" | "bots">("setup");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [inviteCodes, setInviteCodes] = useState<Record<string, string>>({});
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Settings form state
@@ -133,16 +133,21 @@ export default function AdminControlPanelPage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleAdminAuth = (e: React.FormEvent) => {
+  const handleIssueInvite = async (franchiseId: string) => {
+    setInviteError(null);
+    const result = await issueFranchiseInvite(franchiseId);
+    if (!result.success || !result.code) {
+      setInviteError(result.message);
+      return;
+    }
+    setInviteCodes((current) => ({ ...current, [franchiseId]: result.code! }));
+  };
+
+  const handleAdminAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    if (authTab === "login") {
-      const res = loginAsAdmin(adminPassword);
-      if (!res.success) setAuthError(res.message);
-    } else {
-      const res = signupAdmin(adminEmail, adminPassword, adminName);
-      if (!res.success) setAuthError(res.message);
-    }
+    const res = await loginWithAccount(adminEmail, adminPassword, "admin");
+    if (!res.success) setAuthError(res.message);
   };
 
   const handleSaveSettings = (e: React.FormEvent) => {
@@ -204,23 +209,8 @@ export default function AdminControlPanelPage() {
             </div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">Admin Control Room</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Sign in or create an administrator account to configure rules and run the auction.
+              Sign in with the auctioneer account provisioned for this room.
             </p>
-          </div>
-
-          <div className="flex rounded-xl bg-slate-100 p-1 mb-5 text-xs font-bold">
-            <button
-              onClick={() => { setAuthTab("login"); setAuthError(null); }}
-              className={`flex-1 py-2 rounded-lg transition-colors ${authTab === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
-            >
-              Admin Sign In
-            </button>
-            <button
-              onClick={() => { setAuthTab("signup"); setAuthError(null); }}
-              className={`flex-1 py-2 rounded-lg transition-colors ${authTab === "signup" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
-            >
-              Create Account
-            </button>
           </div>
 
           {authError && (
@@ -230,56 +220,37 @@ export default function AdminControlPanelPage() {
           )}
 
           <form onSubmit={handleAdminAuth} className="space-y-4">
-            {authTab === "signup" && (
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Your Full Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. PCB Commissioner"
-                  value={adminName}
-                  onChange={(e) => setAdminName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            )}
-
-            {authTab === "signup" && (
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Admin Email</label>
+            <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Auctioneer Email</label>
                 <input
                   type="email"
                   required
-                  placeholder="admin@psl-mock.com"
+                  placeholder="auctioneer@example.com"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-500"
                 />
-              </div>
-            )}
+            </div>
 
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                {authTab === "login" ? "Admin Master Password" : "Create Password"}
+                Password
               </label>
               <input
                 type="password"
                 required
-                placeholder={authTab === "login" ? "Enter admin password (e.g. admin123)" : "Choose a secure password"}
+                placeholder="Enter your password"
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-500"
               />
-              {authTab === "login" && (
-                <p className="text-[11px] text-slate-400 mt-1">Default master key: <code className="font-mono font-bold text-emerald-600">admin123</code></p>
-              )}
             </div>
 
             <button
               type="submit"
               className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider transition-colors shadow-lg shadow-emerald-600/20 mt-2"
             >
-              {authTab === "login" ? "Unlock Admin Room" : "Register Admin Account"}
+              Sign in to Auctioneer Room
             </button>
           </form>
         </div>
@@ -726,10 +697,12 @@ export default function AdminControlPanelPage() {
       {adminTab === "lobby" && (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
-            <h3 className="text-base font-black text-slate-900 mb-1">Franchise Owner &amp; Viewer Invite Links</h3>
+            <h3 className="text-base font-black text-slate-900 mb-1">Franchise Owner &amp; Spectator Links</h3>
             <p className="text-xs text-slate-500 mb-4">
-              Share these links so owners can claim their teams and spectators can watch live.
+              In secure mode, issue a one-time team invitation below. Spectator access remains public.
             </p>
+
+            {inviteError && <p role="alert" className="mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">{inviteError}</p>}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
@@ -737,7 +710,7 @@ export default function AdminControlPanelPage() {
                   🏏 Franchise Owners Join Link
                 </span>
                 <p className="text-slate-600 text-[11px]">
-                  Franchise owners can click to claim their team (first-come first-serve) and enter their name.
+                  Owners need a one-time code generated in the team lobby. Codes expire after 72 hours.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -798,13 +771,14 @@ export default function AdminControlPanelPage() {
               {franchises.map((f) => (
                 <div
                   key={f.id}
-                  className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs ${
+                  className={`p-3.5 rounded-2xl border flex flex-col gap-3 text-xs ${
                     f.isClaimed
                       ? "bg-emerald-50/60 border-emerald-300 text-slate-900"
                       : "bg-slate-50 border-slate-200 text-slate-500"
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 truncate">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 truncate">
                     <span
                       className="w-3 h-3 rounded-full shrink-0"
                       style={{ backgroundColor: f.primaryColor }}
@@ -815,13 +789,24 @@ export default function AdminControlPanelPage() {
                         {f.isClaimed ? `Owner: ${f.ownerName}` : "Unassigned seat"}
                       </p>
                     </div>
-                  </div>
-
-                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                    </div>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
                     f.isClaimed ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-600"
                   }`}>
                     {f.isClaimed ? "READY" : "WAITING"}
                   </span>
+                  </div>
+                  {!f.isClaimed && (
+                    <>
+                      <button onClick={() => void handleIssueInvite(f.id)} className="w-full px-3 py-2 rounded-lg bg-slate-900 hover:bg-emerald-700 text-white font-bold">
+                        Generate one-time invite
+                      </button>
+                      {inviteCodes[f.id] && <button onClick={() => copyToClipboard(inviteCodes[f.id], `invite-${f.id}`)} className="w-full px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center justify-center gap-2">
+                        {copiedKey === `invite-${f.id}` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedKey === `invite-${f.id}` ? "Copied; save it now" : inviteCodes[f.id]}
+                      </button>}
+                    </>
+                  )}
                 </div>
               ))}
             </div>
