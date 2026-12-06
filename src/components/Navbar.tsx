@@ -47,7 +47,7 @@ export const Navbar: React.FC = () => {
     { href: "/franchise", label: "Franchises", icon: Shield },
     { href: "/squads", label: "Squads & XI", icon: UserCheck },
     { href: "/analytics", label: "Analytics", icon: BarChart3 },
-    { href: "/admin", label: "Auctioneer Room", icon: Sliders },
+    { href: "/admin", label: "Auctioneer Controls", icon: Sliders },
   ];
 
   const ownerLinks = [

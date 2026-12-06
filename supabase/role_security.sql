@@ -14,6 +14,55 @@ CREATE UNIQUE INDEX IF NOT EXISTS psl_one_owner_per_franchise
   ON public.psl_user_roles(franchise_id) WHERE role = 'team_owner';
 ALTER TABLE public.psl_user_roles ENABLE ROW LEVEL SECURITY;
 
+-- Auctioneer self-signup is activated only after Supabase confirms the email.
+-- The account_type marker is supplied at signup; later user-metadata edits do
+-- not fire this trigger and cannot promote an existing spectator/owner account.
+CREATE OR REPLACE FUNCTION public.psl_provision_confirmed_auctioneer()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF NEW.email_confirmed_at IS NOT NULL
+     AND NEW.raw_user_meta_data->>'account_type' = 'auctioneer' THEN
+    INSERT INTO public.psl_user_roles(user_id, role, franchise_id, display_name)
+    VALUES (
+      NEW.id,
+      'admin',
+      NULL,
+      coalesce(nullif(trim(NEW.raw_user_meta_data->>'display_name'), ''), 'Auctioneer')
+    )
+    ON CONFLICT (user_id) DO NOTHING;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS psl_provision_confirmed_auctioneer ON auth.users;
+CREATE TRIGGER psl_provision_confirmed_auctioneer
+AFTER INSERT OR UPDATE OF email_confirmed_at ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.psl_provision_confirmed_auctioneer();
+
+-- Also activate a confirmed account on its first Auctioneer sign-in. This
+-- supports accounts created before the confirmation trigger was installed.
+CREATE OR REPLACE FUNCTION public.psl_activate_confirmed_auctioneer(p_display_name TEXT DEFAULT NULL)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_user UUID := auth.uid();
+  v_email_confirmed TIMESTAMPTZ;
+BEGIN
+  IF v_user IS NULL THEN RAISE EXCEPTION 'Sign in before activating Auctioneer access'; END IF;
+  SELECT email_confirmed_at INTO v_email_confirmed FROM auth.users WHERE id = v_user;
+  IF v_email_confirmed IS NULL THEN RAISE EXCEPTION 'Confirm your email before signing in'; END IF;
+
+  INSERT INTO public.psl_user_roles(user_id, role, franchise_id, display_name)
+    VALUES(v_user, 'admin', NULL, coalesce(nullif(trim(p_display_name), ''), 'Auctioneer'))
+    ON CONFLICT (user_id) DO NOTHING;
+  IF NOT EXISTS (SELECT 1 FROM public.psl_user_roles WHERE user_id = v_user AND role = 'admin') THEN
+    RAISE EXCEPTION 'This account is already linked to a different role';
+  END IF;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.psl_my_role()
 RETURNS TEXT LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public
 AS $$ SELECT role FROM public.psl_user_roles WHERE user_id = auth.uid() $$;
@@ -291,6 +340,9 @@ $$;
 
 REVOKE ALL ON FUNCTION public.psl_issue_franchise_invite(TEXT,INTEGER) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.psl_issue_franchise_invite(TEXT,INTEGER) TO authenticated;
+REVOKE ALL ON FUNCTION public.psl_activate_confirmed_auctioneer(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.psl_activate_confirmed_auctioneer(TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.psl_provision_confirmed_auctioneer() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.psl_claim_franchise(TEXT,TEXT,TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.psl_claim_franchise(TEXT,TEXT,TEXT) TO authenticated;
 REVOKE ALL ON FUNCTION public.psl_save_auction_state(TEXT,JSONB) FROM PUBLIC, anon;
@@ -309,6 +361,5 @@ DO $$ BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_owner_messages;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- Provision the first auctioneer after creating that user in Supabase Auth:
--- INSERT INTO public.psl_user_roles(user_id, role, display_name)
--- SELECT id, 'admin', 'Auctioneer' FROM auth.users WHERE email = 'auctioneer@example.com';
+-- Auctioneer accounts created by the app receive the internal admin role after
+-- email confirmation. UI copy uses "Auctioneer"; "admin" stays the DB role key.

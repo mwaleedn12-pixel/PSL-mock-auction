@@ -180,7 +180,7 @@ export default function TradeCentrePage() {
                         onClick={() => handleTradeAction(trade.id, "admin_approve")}
                         className="px-5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider"
                       >
-                        Super Admin Final Approval
+                        Auctioneer Final Approval
                       </button>
                     )}
                   </div>

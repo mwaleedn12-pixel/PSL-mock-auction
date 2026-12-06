@@ -129,7 +129,7 @@ export default function ReportsAndExportPage() {
               <option value="out">Out / Withdrawals</option>
               <option value="trade">Trades</option>
               <option value="retention">Retentions</option>
-              <option value="admin">Admin Actions</option>
+              <option value="admin">Auctioneer Actions</option>
             </select>
           </div>
         </div>

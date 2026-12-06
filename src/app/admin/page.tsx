@@ -208,9 +208,9 @@ export default function AdminControlPanelPage() {
             <div className="w-14 h-14 bg-emerald-100 border border-emerald-300 rounded-2xl flex items-center justify-center mx-auto mb-3 text-emerald-700 shadow-sm">
               <Crown className="w-7 h-7" />
             </div>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Admin Control Room</h1>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Auctioneer Control Room</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Sign in with the auctioneer account provisioned for this room.
+              Sign in with your email-confirmed auctioneer account.
             </p>
           </div>
 
@@ -269,7 +269,7 @@ export default function AdminControlPanelPage() {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Super Admin Command Center</h1>
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Auctioneer Command Center</h1>
               <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
                 auctionStatus === "Live"
                   ? "bg-emerald-100 text-emerald-800 border-emerald-300 animate-pulse"
@@ -279,7 +279,7 @@ export default function AdminControlPanelPage() {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Logged in as: <strong className="text-slate-800">{adminUser?.name || "Super Admin"}</strong> • Room Code: <strong className="text-emerald-700 font-mono font-bold">{settings.roomCode}</strong>
+              Logged in as: <strong className="text-slate-800">{adminUser?.name || "Auctioneer"}</strong> • Room Code: <strong className="text-emerald-700 font-mono font-bold">{settings.roomCode}</strong>
             </p>
           </div>
         </div>
@@ -830,7 +830,7 @@ export default function AdminControlPanelPage() {
       {adminTab === "live" && (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
-            <h3 className="text-base font-black text-slate-900">Admin Live Auction Controls</h3>
+            <h3 className="text-base font-black text-slate-900">Auctioneer Live Auction Controls</h3>
             <p className="text-xs text-slate-500">Manual override actions to sell, mark unsold, pause, or skip players.</p>
 
             <div className="flex flex-wrap items-center gap-3">

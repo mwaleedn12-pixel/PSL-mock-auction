@@ -212,5 +212,6 @@ export interface AuctionEventLog {
   franchiseId?: string;
   franchiseName?: string;
   amount?: number;
+  wasRtmUsed?: boolean;
   description: string;
 }

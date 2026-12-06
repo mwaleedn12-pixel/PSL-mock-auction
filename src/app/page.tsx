@@ -69,7 +69,7 @@ export default function LandingPage() {
   const isLive = auctionStatus === "Live";
   const totalClaimed = franchises.filter((f) => f.isClaimed).length;
 
-  // --- ADMIN LOGIN ---
+    // --- AUCTIONEER LOGIN ---
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -79,7 +79,7 @@ export default function LandingPage() {
       : loginAsAdmin(adminPassword);
     setLoading(false);
     if (res.success) {
-      setSuccess("Welcome, Admin! Redirecting...");
+      setSuccess("Welcome to the auctioneer control room. Redirecting...");
       setTimeout(() => router.push("/auction"), 1000);
     } else {
       setError(res.message || "Invalid credentials.");
@@ -451,7 +451,7 @@ export default function LandingPage() {
                   </p>
                 </>}
                 {adminAuthMode !== "login" && <button type="button" onClick={() => { setAdminAuthMode("login"); setError(null); setSuccess(null); }} className="text-xs text-slate-300 hover:text-white underline underline-offset-4">Back to auctioneer login</button>}
-                {adminAuthMode === "signup" && <p className="text-[11px] leading-relaxed text-slate-500">Every auctioneer uses a separate account. Signup does not grant control room access; the project owner must assign your admin role.</p>}
+                {adminAuthMode === "signup" && <p className="text-[11px] leading-relaxed text-slate-500">Each auctioneer has a separate account. Confirm your email to activate Auctioneer Room access.</p>}
               </div>
             )}
           </div>

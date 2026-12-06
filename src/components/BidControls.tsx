@@ -152,7 +152,7 @@ export const BidControls: React.FC = () => {
               <h4 className={`text-sm font-black ${isDark ? "text-white" : "text-slate-900"}`}>{currentActingFranchise.name}</h4>
               {role === "admin" && (
                 <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold px-1.5 rounded">
-                  Admin Simulator
+                  Auctioneer Bid Simulation
                 </span>
               )}
             </div>
@@ -344,10 +344,10 @@ export const BidControls: React.FC = () => {
         </button>
       </div>
 
-      {/* Admin Simulator Selector */}
+      {/* Auctioneer Bid Simulator Selector */}
       {role === "admin" && (
         <div className="mt-3 flex items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200 text-xs">
-          <span className="text-slate-600 font-semibold">Admin Bid As:</span>
+          <span className="text-slate-600 font-semibold">Auctioneer Bid As:</span>
           <select
             value={adminSelectedTeamId}
             onChange={(e) => setAdminSelectedTeamId(e.target.value)}

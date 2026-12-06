@@ -88,6 +88,7 @@ interface AuctionContextType {
   skipCurrentPlayer: (franchiseId?: string) => void;
   outCurrentPlayer: (franchiseId?: string) => void;
   finalizePlayer: (forceSold?: boolean, winningBid?: Bid | null) => void;
+  undoLastAuctionResult: () => { success: boolean; message: string };
   goToNextPlayer: () => void;
   goToPreviousPlayer: () => void;
   selectPlayerForAuction: (playerId: string) => void;
@@ -626,8 +627,22 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setAuthenticatedFranchiseId(null);
         return { success: false, message: "Account signed in. Use the one-time franchise invitation to finish owner setup." };
       }
+      const { error: activationError } = await client.rpc("psl_activate_confirmed_auctioneer", {
+        p_display_name: String(data.user.user_metadata?.display_name || "Auctioneer"),
+      });
+      if (!activationError) {
+        setRole("admin");
+        setAuthenticatedFranchiseId(null);
+        setAdminUser({
+          id: data.user.id,
+          email: data.user.email || email.trim(),
+          name: String(data.user.user_metadata?.display_name || "Auctioneer"),
+          createdAt: Date.now(),
+        });
+        return { success: true, message: "Auctioneer access activated. Welcome to the control room." };
+      }
       await client.auth.signOut();
-      return { success: false, message: "This account has no auctioneer role. Ask the project owner to provision access." };
+      return { success: false, message: activationError.message || "Confirm your email, then sign in again to activate Auctioneer access." };
     }
     if (profile.role !== expectedRole) {
       await client.auth.signOut();
@@ -721,18 +736,16 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { display_name: name.trim() } },
+      options: { data: { display_name: name.trim(), account_type: "auctioneer" } },
     });
     if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
-
-    // Signup only creates a separate Auth identity. It never grants admin access;
-    // each account must be provisioned by the project owner in psl_user_roles.
     if (data.session) await client.auth.signOut();
+
     return {
       success: true,
       message: data.session
-        ? "Your separate account is created. Auctioneer access stays pending until the project owner assigns your admin role."
-        : "Check your email to confirm this account. Then ask the project owner to assign your admin role before signing in.",
+        ? "Account created. This Supabase project currently skips email confirmation; enable email confirmations to require a verification link."
+        : "Confirmation email sent. Confirm your email, then sign in to the Auctioneer Room.",
     };
   };
 
@@ -1087,6 +1100,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           franchiseId: soldToFranchiseId,
           franchiseName: winningTeam?.name,
           amount: soldPrice,
+          wasRtmUsed: Boolean(isRtmSale),
         }
       );
 
@@ -1213,6 +1227,81 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     },
     [players, currentPlayerIndex, currentBids, franchises, settings.enableRTM, completePlayerSale, goToNextPlayer, broadcastSync]
   );
+
+  const undoLastAuctionResult = () => {
+    if (role !== "admin") return { success: false, message: "Auctioneer access required." };
+    if (isTimerRunning || currentBids.length > 0 || rtmState) {
+      return { success: false, message: "Pause the current lot and finish or cancel its bids before undoing." };
+    }
+    const lastResultIndex = eventLogs.findIndex((log) => log.type === "sold" || log.type === "unsold");
+    if (lastResultIndex === -1) return { success: false, message: "There is no auction result to undo." };
+    const lastResult = eventLogs[lastResultIndex];
+    const targetIndex = players.findIndex((player) => player.id === lastResult.playerId);
+    if (targetIndex === -1) return { success: false, message: "The player from the last result could not be found." };
+    const target = players[targetIndex];
+    if (lastResult.type === "sold" && target.status !== "sold") {
+      return { success: false, message: "That player has changed since the sale; the result cannot be safely undone." };
+    }
+
+    const updatedPlayers = players.map((player) => player.id === target.id
+      ? { ...player, status: "upcoming" as const, soldToFranchiseId: undefined, soldPrice: undefined, currentPrice: player.basePrice, wasRtmUsed: false }
+      : player);
+    const updatedFranchises = lastResult.type === "sold"
+      ? franchises.map((franchise) => franchise.id === lastResult.franchiseId
+        ? {
+            ...franchise,
+            remainingPurse: franchise.remainingPurse + (lastResult.amount || 0),
+            squadCount: Math.max(0, franchise.squadCount - 1),
+            rtmCardsLeft: lastResult.wasRtmUsed ? (franchise.rtmCardsLeft ?? 0) + 1 : franchise.rtmCardsLeft,
+            playingXI: franchise.playingXI?.filter((playerId) => playerId !== target.id),
+            captainId: franchise.captainId === target.id ? undefined : franchise.captainId,
+            viceCaptainId: franchise.viceCaptainId === target.id ? undefined : franchise.viceCaptainId,
+          }
+        : franchise)
+      : franchises;
+
+    const undoLog: AuctionEventLog = {
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      type: "admin",
+      playerId: target.id,
+      playerName: target.name,
+      franchiseId: lastResult.franchiseId,
+      franchiseName: lastResult.franchiseName,
+      amount: lastResult.amount,
+      description: `Auctioneer undid the ${lastResult.type} result for ${target.name}.`,
+    };
+    const updatedEventLogs = [undoLog, ...eventLogs.filter((_, index) => index !== lastResultIndex)].slice(0, 200);
+    const duration = settings.defaultTimerSeconds || 30;
+
+    setPlayers(updatedPlayers);
+    setFranchises(updatedFranchises);
+    setCurrentPlayerIndex(targetIndex);
+    setCurrentBids([]);
+    setFranchiseStatuses({});
+    setTimer(duration);
+    setTimerExpiresAt(null);
+    setIsTimerRunning(false);
+    setAuctionStatus("Paused");
+    setRtmState(null);
+    setAnnouncementOverlay(null);
+    setEventLogs(updatedEventLogs);
+    lastFinalizedIdxRef.current = null;
+    broadcastSync({
+      players: updatedPlayers,
+      franchises: updatedFranchises,
+      currentPlayerIndex: targetIndex,
+      currentBids: [],
+      franchiseStatuses: {},
+      timer: duration,
+      timerExpiresAt: null,
+      isTimerRunning: false,
+      auctionStatus: "Paused",
+      rtmState: null,
+      eventLogs: updatedEventLogs,
+    });
+    return { success: true, message: `${target.name} is back in the queue. The auction is paused.` };
+  };
 
   // RTM Action Handlers
   const exerciseRtm = () => {
@@ -2395,6 +2484,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         skipCurrentPlayer,
         outCurrentPlayer,
         finalizePlayer,
+        undoLastAuctionResult,
         goToNextPlayer,
         goToPreviousPlayer,
         selectPlayerForAuction,

@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { PlayingXIModal } from "@/components/PlayingXIModal";
 import { Psl11RetentionManager } from "@/components/Psl11RetentionManager";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
+import { exportFranchiseTeamSheetPDF } from "@/lib/export";
 import {
   Users,
   Shield,
@@ -16,6 +17,7 @@ import {
   AlertCircle,
   Sparkles,
   Lock,
+  Download,
 } from "lucide-react";
 
 export default function SquadsPage() {
@@ -39,6 +41,10 @@ export default function SquadsPage() {
   const [originFilter, setOriginFilter] = useState<string>("all");
   const [isXIModalOpen, setIsXIModalOpen] = useState(false);
 
+  useEffect(() => {
+    if (role === "team_owner" && authenticatedFranchiseId) setActiveTeamId(authenticatedFranchiseId);
+  }, [role, authenticatedFranchiseId]);
+
   const currentFranchise = franchises.find((f) => f.id === activeTeamId) || franchises[0];
   const squad = players.filter((p) => p.soldToFranchiseId === currentFranchise.id);
 
@@ -56,6 +62,9 @@ export default function SquadsPage() {
 
   // Permission check: only admin or the specific team owner can edit playing XI
   const canEditPlayingXI = role === "admin" || (role === "team_owner" && authenticatedFranchiseId === currentFranchise.id);
+  const visibleFranchises = role === "team_owner" && authenticatedFranchiseId
+    ? franchises.filter((franchise) => franchise.id === authenticatedFranchiseId)
+    : franchises;
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
@@ -70,18 +79,28 @@ export default function SquadsPage() {
           </p>
         </div>
 
-        {canEditPlayingXI ? (
+        <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setIsXIModalOpen(true)}
-            className="px-5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-colors shadow-lg shadow-emerald-500/20"
+            onClick={() => exportFranchiseTeamSheetPDF(currentFranchise, players)}
+            className="px-4 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-colors text-white hover:bg-slate-800"
+            style={{ borderColor: `${currentFranchise.secondaryColor}88`, backgroundColor: `${currentFranchise.primaryColor}22` }}
           >
-            <Sparkles className="w-4 h-4" /> Manage Playing XI ({playingXICount}/11)
+            <Download className="w-4 h-4" /> Team Sheet PDF
           </button>
-        ) : (
-          <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
-            <Lock className="w-3.5 h-3.5 text-slate-400" /> Playing XI editing locked to team owner
-          </span>
-        )}
+          {canEditPlayingXI ? (
+            <button
+              onClick={() => setIsXIModalOpen(true)}
+              className="px-5 py-2.5 rounded-2xl text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-colors shadow-lg"
+              style={{ backgroundColor: currentFranchise.secondaryColor, boxShadow: `0 8px 24px ${currentFranchise.primaryColor}30` }}
+            >
+              <Sparkles className="w-4 h-4" /> Manage Playing XI ({playingXICount}/11)
+            </button>
+          ) : (
+            <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
+              <Lock className="w-3.5 h-3.5 text-slate-400" /> Read-only team sheet
+            </span>
+          )}
+        </div>
       </div>
 
       {/* View Mode Toggle: PSL 12 Live Auction Squad vs PSL 11 Official Squads & Prices */}
@@ -115,7 +134,7 @@ export default function SquadsPage() {
         <>
           {/* Franchise Selector Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
-        {franchises.map((f) => {
+        {visibleFranchises.map((f) => {
           const isActive = f.id === activeTeamId;
           const isMyTeam = role === "team_owner" && authenticatedFranchiseId === f.id;
           const teamSquad = players.filter((p) => p.soldToFranchiseId === f.id);

@@ -485,7 +485,7 @@ export default function PlayerCentrePage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <p className="text-xs text-slate-400">
-              Franchise player transfers and player-plus-money proposals with Administrator approval.
+              Franchise player transfers and player-plus-money proposals with Auctioneer approval.
             </p>
             <button
               onClick={() => setIsTradeModalOpen(true)}

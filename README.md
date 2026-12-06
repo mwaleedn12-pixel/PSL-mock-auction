@@ -45,7 +45,7 @@ A web-based real-time automated cricket auction management platform for conducti
   - 4 Overseas players in playing XI rule enforcement.
 
 - **Trade Centre (FR-16)**:
-  - Player-for-player and player-plus-money trades between franchises with Administrator approval workflow.
+  - Player-for-player and player-plus-money trades between franchises with Auctioneer approval workflow.
 
 - **Audio & Voice Announcer Engine**:
   - Web Audio API synthesizer: Electronic bid chimes, outbid alert, last-seconds urgent countdown ticking, and realistic wooden gavel strike sound.
@@ -125,9 +125,9 @@ npm start
 
 The app has three roles: public spectators, team owners, and the auctioneer. Real privileged accounts require Supabase; without Supabase the app runs as a local demo and cannot sign in an auctioneer.
 
-1. Create a Supabase project and run `supabase/schema.sql`, then `supabase/role_security.sql` in the SQL Editor, in that order.
+1. Create a Supabase project and run `supabase/schema.sql`, then `supabase/role_security.sql` in the SQL Editor, in that order. If those scripts were already run, rerun `role_security.sql` to add the verified-auctioneer signup trigger.
 2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local` and your deployment environment. Do not add a service-role key to the browser app.
-3. Auctioneers create an individual account from **Auctioneer Login → Create your own account**. Confirm the email, then have the project owner assign that account the `admin` role using the provisioning statement at the bottom of `role_security.sql`. Signup never grants auctioneer privileges. Each auctioneer has a separate Supabase Auth user; multiple admin rows are supported.
+3. In Supabase Auth settings, keep email confirmations enabled. Auctioneers create individual accounts from **Auctioneer Login → Create your own account**. The database grants the internal `admin` role after the account's email is confirmed; no project-owner role assignment is required. Each auctioneer has a separate Supabase Auth user. This open signup flow lets any verified email address become an auctioneer, so use it only for a private mock-auction project.
 4. Sign in to the Auctioneer Room, open the franchise lobby, and generate a one-time invite for each team. Share each code privately; it expires after 72 hours and can be used once.
 5. Team owners open `/join`, choose their franchise, and register with the invite code. Spectators can open the public auction link without an account.
 

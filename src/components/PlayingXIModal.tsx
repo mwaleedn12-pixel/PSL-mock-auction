@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Franchise, Player } from "@/types/auction";
 import { formatPKR, validatePlayingXI } from "@/lib/rules";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
@@ -28,6 +28,14 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
   const [viceCaptainId, setViceCaptainId] = useState<string | undefined>(franchise.viceCaptainId);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedIds(franchise.playingXI || []);
+    setCaptainId(franchise.captainId);
+    setViceCaptainId(franchise.viceCaptainId);
+    setValidationErrors([]);
+  }, [franchise.id, isOpen, franchise.playingXI, franchise.captainId, franchise.viceCaptainId]);
+
   if (!isOpen) return null;
 
   const toggleSelectPlayer = (playerId: string) => {
@@ -49,6 +57,13 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
   const overseasCount = selectedPlayers.filter((p) => p.isOverseas).length;
   const u23UncappedCount = selectedPlayers.filter((p) => p.isUnder23 && p.isUncapped).length;
   const squadU23UncappedTotal = squad.filter((p) => p.isUnder23 && p.isUncapped).length;
+  const roleGroups = [
+    { label: "Batters", role: "Batter" },
+    { label: "Wicketkeepers", role: "Wicketkeeper" },
+    { label: "All-Rounders", role: "All-Rounder" },
+    { label: "Bowlers", role: "Bowler" },
+  ].map((group) => ({ ...group, players: squad.filter((player) => player.primaryRole === group.role) }))
+    .filter((group) => group.players.length > 0);
 
   const handleSave = () => {
     const validation = validatePlayingXI(selectedPlayers);
@@ -56,15 +71,15 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
       setValidationErrors(validation.errors);
       return;
     }
-    onSave(selectedIds, captainId, viceCaptainId);
+    onSave(selectedPlayers.map((player) => player.id), captainId, viceCaptainId);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-4xl w-full p-6 shadow-2xl relative my-8">
+      <div className="bg-slate-900 border rounded-3xl max-w-4xl w-full p-6 shadow-2xl relative my-8" style={{ borderColor: `${franchise.secondaryColor}88`, boxShadow: `0 24px 80px ${franchise.primaryColor}28` }}>
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-4 border-b" style={{ borderColor: `${franchise.secondaryColor}55` }}>
           <div className="flex items-center gap-3">
             <FranchiseLogo franchise={franchise} size={40} className="rounded-xl" />
             <div>
@@ -130,9 +145,9 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
         )}
 
         {/* Pitch Visualization */}
-        <div className="relative bg-gradient-to-b from-emerald-900/60 via-emerald-800/40 to-emerald-950/80 border-2 border-emerald-600/40 rounded-2xl p-4 min-h-[160px] mb-4 overflow-hidden">
+        <div className="relative border-2 rounded-2xl p-4 min-h-[160px] mb-4 overflow-hidden" style={{ borderColor: `${franchise.secondaryColor}88`, background: `linear-gradient(145deg, ${franchise.primaryColor}42, #0f172a 55%, ${franchise.secondaryColor}22)` }}>
           <div className="text-center mb-2">
-            <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-300 bg-emerald-950/70 px-3 py-1 rounded-full border border-emerald-700/40">
+            <span className="text-[10px] uppercase font-bold tracking-widest px-3 py-1 rounded-full border" style={{ color: franchise.secondaryColor, backgroundColor: "#020617cc", borderColor: `${franchise.secondaryColor}66` }}>
               🏏 Playing XI Lineup ({selectedPlayers.length} / 11)
             </span>
           </div>
@@ -140,7 +155,8 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
             {selectedPlayers.map((player) => (
               <div
                 key={player.id}
-                className="bg-slate-950/90 border border-emerald-500/50 rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-md"
+                className="bg-slate-950/90 border rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-md"
+                style={{ borderColor: `${franchise.secondaryColor}88` }}
               >
                 <span className="text-xs font-bold text-white">{player.name}</span>
                 {captainId === player.id && (
@@ -161,13 +177,18 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
         </div>
 
         {/* Squad Selection Table */}
-        <div className="max-h-64 overflow-y-auto pr-1 space-y-2">
+        <div className="max-h-[360px] overflow-y-auto pr-1 space-y-4">
           {squad.length === 0 ? (
             <p className="text-center text-slate-500 py-6 text-sm">
               Your franchise has not acquired any players yet. Buy players in the live auction!
             </p>
           ) : (
-            squad.map((player) => {
+            roleGroups.map((group) => (
+              <section key={group.role} className="space-y-2">
+                <h4 className="text-[11px] uppercase tracking-widest font-black px-3 py-2 rounded-lg border" style={{ color: franchise.secondaryColor, backgroundColor: `${franchise.primaryColor}1c`, borderColor: `${franchise.secondaryColor}44` }}>
+                  {group.label} <span className="opacity-70">({group.players.length})</span>
+                </h4>
+                {group.players.map((player) => {
               const isSelected = selectedIds.includes(player.id);
               const isCap = captainId === player.id;
               const isVC = viceCaptainId === player.id;
@@ -175,20 +196,18 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
               return (
                 <div
                   key={player.id}
-                  className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
-                    isSelected
-                      ? "bg-emerald-950/30 border-emerald-500/50"
-                      : "bg-slate-950/50 border-slate-800 hover:border-slate-700"
-                  }`}
+                  className="p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors bg-slate-950/50"
+                  style={{ borderColor: isSelected ? franchise.primaryColor : "#1e293b", backgroundColor: isSelected ? `${franchise.primaryColor}20` : undefined }}
                 >
                   <div className="flex items-center gap-3">
                     <button
                       onClick={() => toggleSelectPlayer(player.id)}
                       className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors ${
                         isSelected
-                          ? "bg-emerald-500 border-emerald-400 text-slate-950"
+                          ? "text-slate-950"
                           : "border-slate-700 hover:border-slate-500 text-transparent"
                       }`}
+                      style={isSelected ? { backgroundColor: franchise.secondaryColor, borderColor: franchise.secondaryColor } : undefined}
                     >
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                     </button>
@@ -216,7 +235,11 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
                   {isSelected && (
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => setCaptainId(isCap ? undefined : player.id)}
+                        onClick={() => {
+                          const nextCaptain = isCap ? undefined : player.id;
+                          setCaptainId(nextCaptain);
+                          if (nextCaptain && viceCaptainId === nextCaptain) setViceCaptainId(undefined);
+                        }}
                         className={`px-2 py-1 rounded text-[11px] font-black border transition-colors ${
                           isCap
                             ? "bg-amber-500 text-slate-950 border-amber-400"
@@ -226,7 +249,11 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
                         (C) Captain
                       </button>
                       <button
-                        onClick={() => setViceCaptainId(isVC ? undefined : player.id)}
+                        onClick={() => {
+                          const nextViceCaptain = isVC ? undefined : player.id;
+                          setViceCaptainId(nextViceCaptain);
+                          if (nextViceCaptain && captainId === nextViceCaptain) setCaptainId(undefined);
+                        }}
                         className={`px-2 py-1 rounded text-[11px] font-black border transition-colors ${
                           isVC
                             ? "bg-slate-300 text-slate-950 border-white"
@@ -239,7 +266,9 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
                   )}
                 </div>
               );
-            })
+            })}
+              </section>
+            ))
           )}
         </div>
 
@@ -253,7 +282,8 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
           </button>
           <button
             onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-colors shadow-lg shadow-emerald-500/20"
+            className="px-6 py-2.5 rounded-xl text-slate-950 font-black text-xs uppercase tracking-wider transition-colors shadow-lg"
+            style={{ backgroundColor: franchise.secondaryColor, boxShadow: `0 8px 24px ${franchise.primaryColor}44` }}
           >
             Save Playing XI
           </button>

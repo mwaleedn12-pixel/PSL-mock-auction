@@ -300,4 +300,117 @@ export function exportSquadsToCsv(franchises: Franchise[], players: Player[]) {
   document.body.removeChild(link);
 }
 
+/** Export a single franchise's grouped squad and confirmed Playing XI as a PDF. */
+export async function exportFranchiseTeamSheetPDF(franchise: Franchise, players: Player[]) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const rgb = (value: string): [number, number, number] => {
+    const normalized = value.replace("#", "");
+    return [0, 2, 4].map((offset) => parseInt(normalized.slice(offset, offset + 2), 16)) as [number, number, number];
+  };
+  const primary = rgb(franchise.primaryColor);
+  const secondary = rgb(franchise.secondaryColor);
+  const squad = players.filter((player) => player.soldToFranchiseId === franchise.id);
+  const xi = squad.filter((player) => franchise.playingXI?.includes(player.id));
+  const overseas = squad.filter((player) => player.isOverseas).length;
+  const spent = franchise.initialPurse - franchise.remainingPurse;
+
+  doc.setFillColor(...primary);
+  doc.rect(0, 0, 210, 48, "F");
+
+  try {
+    const logo = new window.Image();
+    logo.src = franchise.logo?.endsWith(".png") ? franchise.logo : `/team-logos/${franchise.id}.png`;
+    await logo.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = logo.naturalWidth;
+    canvas.height = logo.naturalHeight;
+    const context = canvas.getContext("2d");
+    context?.drawImage(logo, 0, 0);
+    if (context) doc.addImage(canvas.toDataURL("image/png"), "PNG", 15, 10, 26, 26);
+  } catch {
+    // Keep the sheet readable if a logo asset is unavailable.
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text("PSL MOCK AUCTION  |  OFFICIAL TEAM SHEET", 48, 15);
+  doc.setFontSize(20);
+  doc.text(franchise.name.toUpperCase(), 48, 25);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.text(`Owner: ${franchise.ownerName || "Unassigned"}`, 48, 32);
+  doc.setFontSize(8);
+  doc.text(`Squad ${squad.length}/${franchise.maxSquadSize}   •   Overseas ${overseas}/${franchise.maxOverseas}   •   Playing XI ${xi.length}/11`, 48, 40);
+
+  const groups = [
+    { role: "Batter", label: "BATTERS" },
+    { role: "Wicketkeeper", label: "WICKETKEEPERS" },
+    { role: "All-Rounder", label: "ALL-ROUNDERS" },
+    { role: "Bowler", label: "BOWLERS" },
+  ];
+  const columnY = [54, 54];
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index];
+    const roster = squad.filter((player) => player.primaryRole === group.role);
+    if (!roster.length) continue;
+    const column = index % 2;
+    const left = column === 0 ? 15 : 108;
+    const body = roster.map((player) => {
+      const tags = [
+        player.isOverseas ? "OS" : "Local",
+        player.isUnder23 && player.isUncapped ? "U23" : "",
+        franchise.captainId === player.id ? "C" : "",
+        franchise.viceCaptainId === player.id ? "VC" : "",
+        franchise.playingXI?.includes(player.id) ? "XI" : "",
+      ].filter(Boolean).join(" · ");
+      return [`${player.name}\n${tags}`, formatPKR(player.soldPrice || player.basePrice)];
+    });
+    autoTable(doc, {
+      startY: columnY[column],
+      margin: { left, right: 15, bottom: 22 },
+      tableWidth: 87,
+      head: [[group.label, "PRICE"]],
+      body,
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 2.5, textColor: [30, 41, 59], lineColor: [226, 232, 240], valign: "middle" },
+      headStyles: { fillColor: primary, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8 },
+      columnStyles: { 0: { cellWidth: 62 }, 1: { cellWidth: 25, halign: "right" } },
+    });
+    columnY[column] = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || columnY[column] + 18;
+    columnY[column] += 6;
+  }
+
+  if (!squad.length) {
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(10);
+    doc.text("No players acquired yet", 15, 62);
+  }
+
+  const xiNames = xi.map((player, index) => {
+    const roleMark = franchise.captainId === player.id ? " (C)" : franchise.viceCaptainId === player.id ? " (VC)" : "";
+    return `${index + 1}. ${player.name}${roleMark}`;
+  });
+  let xiY = Math.max(...columnY) + 2;
+  if (xiY > 255) {
+    doc.addPage();
+    xiY = 20;
+  }
+  doc.setTextColor(...primary);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text("PLAYING XI", 15, xiY);
+  doc.setTextColor(51, 65, 85);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  const xiLines = doc.splitTextToSize(xiNames.length ? xiNames.join("    •    ") : "Playing XI not selected yet", 180);
+  doc.text(xiLines, 15, xiY + 6);
+  const statsY = Math.min(278, xiY + 8 + xiLines.length * 5);
+  doc.setDrawColor(...secondary);
+  doc.line(15, statsY, 195, statsY);
+  doc.setFontSize(8);
+  doc.text(`Purse spent: ${formatPKR(spent)}     |     Purse remaining: ${formatPKR(franchise.remainingPurse)}     |     Overseas in squad: ${overseas}`, 15, statsY + 6);
+  doc.save(`${franchise.shortName}_Team_Sheet.pdf`);
+}
+
 

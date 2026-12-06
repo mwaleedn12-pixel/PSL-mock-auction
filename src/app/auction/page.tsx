@@ -66,6 +66,7 @@ export default function LiveAuctionArenaPage() {
     currentPlayerIndex,
     currentBids,
     highestBid,
+    isTimerRunning,
     franchises,
     franchiseStatuses,
     startAuction,
@@ -96,6 +97,7 @@ export default function LiveAuctionArenaPage() {
     eventLogs,
     isCloudConnected,
     rtmState,
+    undoLastAuctionResult,
   } = useAuction();
 
   const isDark = themeMode === "broadcast_dark";
@@ -278,7 +280,7 @@ export default function LiveAuctionArenaPage() {
           <div className="flex items-center gap-2.5">
             <span className={`p-1 px-2.5 rounded-lg font-black text-xs border ${
               isDark ? "bg-amber-500/20 text-amber-300 border-amber-500/40" : "bg-amber-100 text-amber-800 border-amber-300"
-            }`}>👑 Super Admin</span>
+            }`}>👑 Auctioneer Controls</span>
             <span className={`text-xs font-black px-2.5 py-0.5 rounded-full border ${
               auctionStatus === "Live"
                 ? "bg-emerald-100 text-emerald-800 border-emerald-300 animate-pulse"
@@ -292,6 +294,21 @@ export default function LiveAuctionArenaPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {eventLogs.some((log) => log.type === "sold" || log.type === "unsold") && (
+              <button
+                onClick={() => {
+                  const lastResult = eventLogs.find((log) => log.type === "sold" || log.type === "unsold");
+                  if (!lastResult || !window.confirm(`Undo the ${lastResult.type} result for ${lastResult.playerName || "this player"}? The auction will pause.`)) return;
+                  const result = undoLastAuctionResult();
+                  if (!result.success) window.alert(result.message);
+                }}
+                disabled={isTimerRunning || currentBids.length > 0 || Boolean(rtmState)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-white text-slate-800 border border-slate-300 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Restore the most recent sold or unsold player and pause the auction"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Undo Last Result
+              </button>
+            )}
             <button
               onClick={toggleBotBidding}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
@@ -914,7 +931,7 @@ export default function LiveAuctionArenaPage() {
             </div>
             {role === "admin" && (
               <Link href="/admin" className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
-                Edit Rules in Admin →
+                Edit Rules in Auctioneer Controls →
               </Link>
             )}
           </div>
@@ -976,7 +993,7 @@ export default function LiveAuctionArenaPage() {
                 onClick={() => setChatChannel("owners")}
                 className={`px-3 py-1.5 rounded-lg transition-colors ${visibleChatChannel === "owners" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
               >
-                🔒 Owners &amp; Admin
+                🔒 Owners &amp; Auctioneer
               </button>}
               <button
                 onClick={() => setChatChannel("spectators")}
@@ -997,7 +1014,7 @@ export default function LiveAuctionArenaPage() {
                       {msg.senderName}
                     </span>
                     <span className="text-[10px] text-slate-400 font-normal">
-                      ({msg.senderRole})
+                      ({msg.senderRole === "admin" ? "Auctioneer" : msg.senderRole === "team_owner" ? "Team Owner" : "Spectator"})
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1008,7 +1025,7 @@ export default function LiveAuctionArenaPage() {
                       <button
                         onClick={() => deleteMessage(msg.id)}
                         className="text-slate-400 hover:text-red-500 p-0.5 transition-colors"
-                        title="Delete message (Admin Moderation)"
+                        title="Delete message (Auctioneer moderation)"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -1026,7 +1043,7 @@ export default function LiveAuctionArenaPage() {
           ) : <form onSubmit={handleSendChatMessage} className="flex gap-2 text-xs">
             <input
               type="text"
-              placeholder={`Send message in ${visibleChatChannel === "owners" ? "Owners & Admin Room" : "Public Stream"}...`}
+              placeholder={`Send message in ${visibleChatChannel === "owners" ? "Owners & Auctioneer Room" : "Public Stream"}...`}
               value={chatMessageInput}
               onChange={(e) => setChatMessageInput(e.target.value)}
               className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-emerald-500"
