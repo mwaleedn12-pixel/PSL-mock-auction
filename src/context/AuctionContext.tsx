@@ -39,6 +39,8 @@ interface AuctionContextType {
   authenticatedFranchiseId: string | null;
   activeFranchise: Franchise | undefined;
   loginWithAccount: (email: string, password: string, expectedRole: "admin" | "team_owner") => Promise<{ success: boolean; message: string }>;
+  signupAdmin: (email: string, password: string, name: string) => Promise<{ success: boolean; message: string }>;
+  sendPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
   registerTeamOwner: (email: string, password: string, name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
   issueFranchiseInvite: (franchiseId: string) => Promise<{ success: boolean; code?: string; message: string }>;
   loginAsAdmin: (password: string) => { success: boolean; message: string };
@@ -127,7 +129,6 @@ interface AuctionContextType {
 
   // Admin Account & Sign-up
   adminUser: AdminUser | null;
-  signupAdmin: (email: string, password: string, name: string) => { success: boolean; message: string };
 
   // Live Player addition during auction
   addNewPlayerDuringAuction: (player: Partial<Player>) => void;
@@ -711,8 +712,38 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: false, message: "Auctioneer access requires a provisioned Supabase account. Configure Supabase to enable it." };
   };
 
-  const signupAdmin = (_email: string, _pass: string, _name: string) => {
-    return { success: false, message: "Public auctioneer signup is disabled. Provision the auctioneer in Supabase Auth." };
+  const signupAdmin = async (email: string, password: string, name: string) => {
+    const client = getSupabase();
+    if (!client) return { success: false, message: "Configure Supabase before creating an auctioneer account." };
+    if (password.length < 10) return { success: false, message: "Use a password with at least 10 characters." };
+    if (name.trim().length < 2) return { success: false, message: "Enter your name." };
+
+    const { data, error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { display_name: name.trim() } },
+    });
+    if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
+
+    // Signup only creates a separate Auth identity. It never grants admin access;
+    // each account must be provisioned by the project owner in psl_user_roles.
+    if (data.session) await client.auth.signOut();
+    return {
+      success: true,
+      message: data.session
+        ? "Your separate account is created. Auctioneer access stays pending until the project owner assigns your admin role."
+        : "Check your email to confirm this account. Then ask the project owner to assign your admin role before signing in.",
+    };
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    const client = getSupabase();
+    if (!client) return { success: false, message: "Password recovery requires Supabase to be configured." };
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) return { success: false, message: error.message };
+    return { success: true, message: "If this email has an account, a password reset link is on its way." };
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
@@ -2324,6 +2355,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         authenticatedFranchiseId,
         activeFranchise,
         loginWithAccount,
+        sendPasswordReset,
         registerTeamOwner,
         issueFranchiseInvite,
         loginAsAdmin,

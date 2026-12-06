@@ -34,6 +34,8 @@ export default function LandingPage() {
     timer,
     loginAsAdmin,
     loginWithAccount,
+    signupAdmin,
+    sendPasswordReset,
     claimFranchise,
     switchRoleDirectly,
     activeFranchise,
@@ -42,8 +44,10 @@ export default function LandingPage() {
   } = useAuction();
 
   const [mode, setMode] = useState<EntryMode>("home");
+  const [adminAuthMode, setAdminAuthMode] = useState<"login" | "signup" | "forgot">("login");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
+  const [adminName, setAdminName] = useState("");
   const [ownerCode, setOwnerCode] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerStep, setOwnerStep] = useState<"code" | "name" | "done">("code");
@@ -79,6 +83,33 @@ export default function LandingPage() {
     } else {
       setError(res.message || "Invalid credentials.");
     }
+  };
+
+  const handleAuctioneerSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    setLoading(true);
+    const res = await signupAdmin(adminEmail, adminPassword, adminName);
+    setLoading(false);
+    if (res.success) {
+      setSuccess(res.message);
+      setAdminPassword("");
+      setAdminAuthMode("login");
+    } else {
+      setError(res.message);
+    }
+  };
+
+  const handlePasswordResetRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    setLoading(true);
+    const res = await sendPasswordReset(adminEmail);
+    setLoading(false);
+    if (res.success) setSuccess(res.message);
+    else setError(res.message);
   };
 
   // --- OWNER: Validate team code ---
@@ -331,8 +362,10 @@ export default function LandingPage() {
                 <Crown className="w-6 h-6 text-amber-400" />
               </div>
               <div>
-                <h2 className="text-xl font-black text-white">Auctioneer Login</h2>
-                <p className="text-slate-400 text-xs">PSL Auction Control Room</p>
+                <h2 className="text-xl font-black text-white">
+                  {adminAuthMode === "signup" ? "Create Auctioneer Account" : adminAuthMode === "forgot" ? "Reset Password" : "Auctioneer Login"}
+                </h2>
+                <p className="text-slate-400 text-xs">PSL Auction Control Room · Individual accounts</p>
               </div>
             </div>
 
@@ -349,44 +382,78 @@ export default function LandingPage() {
               </div>
             )}
 
-            <form onSubmit={handleAdminLogin} className="space-y-4">
+            <form
+              onSubmit={adminAuthMode === "signup" ? handleAuctioneerSignup : adminAuthMode === "forgot" ? handlePasswordResetRequest : handleAdminLogin}
+              className="space-y-4"
+            >
+              {isSupabaseConfigured() && adminAuthMode === "signup" && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 mb-1.5">Your name</label>
+                  <input
+                    type="text"
+                    autoComplete="name"
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 text-white text-sm font-semibold outline-none"
+                    minLength={2}
+                    required
+                  />
+                </div>
+              )}
               {isSupabaseConfigured() && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1.5">Auctioneer Email</label>
+                  <label className="block text-xs font-bold text-slate-400 mb-1.5">Account email</label>
                   <input
                     type="email"
                     placeholder="auctioneer@example.com"
                     value={adminEmail}
                     onChange={(e) => setAdminEmail(e.target.value)}
+                    autoComplete="email"
                     className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 text-white text-sm font-semibold outline-none"
                     required
                   />
                 </div>
               )}
-              <div>
+              {adminAuthMode !== "forgot" && <div>
                 <label className="block text-xs font-bold text-slate-400 mb-1.5">
-                  Admin Password
+                  Password {adminAuthMode === "signup" ? "(10+ characters)" : ""}
                 </label>
                 <input
                   type="password"
-                  placeholder="Enter admin password"
+                  placeholder={adminAuthMode === "signup" ? "Create a strong password" : "Enter your password"}
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
+                  autoComplete={adminAuthMode === "signup" ? "new-password" : "current-password"}
+                  minLength={adminAuthMode === "signup" ? 10 : undefined}
                   className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 text-white text-sm font-semibold outline-none placeholder-slate-600 transition-colors"
                   autoFocus
                   required
                 />
                 {!isSupabaseConfigured() && <p className="text-slate-600 text-[11px] mt-1">Offline demo mode only. Configure Supabase for real accounts.</p>}
-              </div>
+              </div>}
 
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm uppercase tracking-wider transition-all disabled:opacity-50 shadow-lg shadow-amber-500/20"
               >
-                {loading ? "Verifying..." : "Enter Auctioneer Room"}
+                {loading ? "Please wait..." : adminAuthMode === "signup" ? "Create Individual Account" : adminAuthMode === "forgot" ? "Send Reset Link" : "Enter Auctioneer Room"}
               </button>
             </form>
+
+            {isSupabaseConfigured() && (
+              <div className="mt-5 text-center space-y-3">
+                {adminAuthMode === "login" && <>
+                  <button type="button" onClick={() => { setAdminAuthMode("forgot"); setError(null); setSuccess(null); }} className="text-xs text-amber-300 hover:text-amber-200 underline underline-offset-4">Forgot password?</button>
+                  <p className="text-xs text-slate-400">
+                    New auctioneer?{" "}
+                    <button type="button" onClick={() => { setAdminAuthMode("signup"); setError(null); setSuccess(null); }} className="text-amber-300 hover:text-amber-200 font-bold underline underline-offset-4">Create your own account</button>
+                  </p>
+                </>}
+                {adminAuthMode !== "login" && <button type="button" onClick={() => { setAdminAuthMode("login"); setError(null); setSuccess(null); }} className="text-xs text-slate-300 hover:text-white underline underline-offset-4">Back to auctioneer login</button>}
+                {adminAuthMode === "signup" && <p className="text-[11px] leading-relaxed text-slate-500">Every auctioneer uses a separate account. Signup does not grant control room access; the project owner must assign your admin role.</p>}
+              </div>
+            )}
           </div>
         </div>
       </div>
