@@ -23,6 +23,64 @@ body {
   background-attachment: fixed;
 }
 
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid rgba(5, 150, 105, 0.55);
+  outline-offset: 3px;
+}
+
+.landing-backdrop {
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
+}
+
+.landing-grid {
+  background-image: linear-gradient(rgba(100, 116, 139, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(100, 116, 139, 0.045) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(to bottom, black, transparent 92%);
+}
+
+.landing-panel [class~="text-white"] { color: #0f172a; }
+.landing-panel [class~="text-slate-400"] { color: #475569; }
+.landing-panel [class~="text-slate-500"],
+.landing-panel [class~="text-slate-600"] { color: #64748b; }
+.landing-panel [class~="text-slate-300"] { color: #334155; }
+.landing-panel [class~="bg-slate-900"] { background-color: #f8fafc; color: #0f172a; }
+.landing-panel [class~="bg-slate-800"] { background-color: #eef2f7; }
+.landing-panel [class~="border-slate-700"],
+.landing-panel [class~="border-slate-800"] { border-color: #dbe3ed; }
+.landing-panel [class~="placeholder-slate-600"]::placeholder { color: #94a3b8; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-content > * { animation: landing-rise 550ms both; }
+  .landing-content > *:nth-child(2) { animation-delay: 70ms; }
+  .landing-content > *:nth-child(3) { animation-delay: 130ms; }
+  .landing-content > *:nth-child(4) { animation-delay: 190ms; }
+}
+
+@keyframes landing-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Custom modern scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

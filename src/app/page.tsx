@@ -165,36 +165,52 @@ export default function LandingPage() {
   };
 
   const selectedF = franchises.find((f) => f.id === selectedFranchise);
+  const glowPositions = [
+    [8, 18], [30, 7], [66, 10], [92, 24],
+    [90, 78], [64, 92], [30, 88], [7, 68],
+  ];
+  const franchiseAtmosphere = franchises.flatMap((franchise, index) => {
+    const [x, y] = glowPositions[index % glowPositions.length];
+    const [secondaryX, secondaryY] = glowPositions[(index + 3) % glowPositions.length];
+    return [
+      `radial-gradient(ellipse 30rem 23rem at ${x}% ${y}%, color-mix(in srgb, ${franchise.primaryColor} 13%, transparent), transparent 72%)`,
+      `radial-gradient(ellipse 24rem 18rem at ${secondaryX}% ${secondaryY}%, color-mix(in srgb, ${franchise.secondaryColor} 9%, transparent), transparent 74%)`,
+    ];
+  }).join(", ");
+  const atmosphereStyle = {
+    backgroundImage: `${franchiseAtmosphere}, linear-gradient(145deg, #f8fbff 0%, #f3f7fc 54%, #fffaf1 100%)`,
+  };
 
   // ============================================================
   // RENDER: HOME
   // ============================================================
   if (mode === "home") {
     return (
-      <div className="min-h-screen bg-[#060d14] flex flex-col items-center justify-center relative overflow-hidden">
-        {/* Background glows */}
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[800px] h-[500px] bg-emerald-500/8 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-emerald-900/20 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 right-0 w-96 h-96 bg-amber-900/15 rounded-full blur-3xl" />
+      <div
+        className="landing-backdrop min-h-[100svh] flex flex-col items-center justify-center relative overflow-hidden text-slate-900 selection:bg-emerald-200 selection:text-slate-950"
+        style={atmosphereStyle}
+      >
+        <div className="absolute inset-0 pointer-events-none opacity-40" aria-hidden="true">
+          <div className="landing-grid absolute inset-0" />
+          <div className="absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-white/55 to-transparent" />
         </div>
 
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 py-10 flex flex-col items-center">
+        <div className="landing-content relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col items-center">
           {/* PSL Logo + Branding */}
-          <div className="flex items-center gap-4 mb-3">
+          <div className="landing-hero flex items-center gap-4 mb-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/psl-brand.jpg"
               alt="HBL PSL"
-              className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500/40 shadow-xl"
+              className="w-16 h-16 rounded-2xl object-cover border border-white/80 shadow-xl shadow-slate-900/10 ring-1 ring-slate-900/5"
             />
             <div>
-              <p className="text-emerald-400 text-xs font-black uppercase tracking-widest mb-0.5">
+              <p className="text-emerald-800 text-[11px] sm:text-xs font-black uppercase tracking-[0.18em] mb-1">
                 HBL Pakistan Super League
               </p>
-              <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight leading-none">
+              <h1 className="text-3xl sm:text-5xl font-black text-slate-950 tracking-tight leading-none">
                 PSL 12{" "}
-                <span className="bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-emerald-700 via-sky-700 to-amber-600 bg-clip-text text-transparent">
                   Mock Auction
                 </span>
               </h1>
@@ -202,59 +218,59 @@ export default function LandingPage() {
           </div>
 
           {/* Live Status Bar */}
-          <div className="flex items-center gap-3 mb-10 mt-2">
+          <div className="landing-status flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mb-8 sm:mb-10 mt-3 px-4 py-2 rounded-full border border-white/80 bg-white/65 backdrop-blur-md shadow-sm shadow-slate-900/5">
             <span
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider border ${
                 isLive
-                  ? "bg-red-500/20 border-red-500/50 text-red-400"
+                  ? "bg-red-50 border-red-200 text-red-700"
                   : auctionStatus === "Paused"
-                  ? "bg-amber-500/20 border-amber-500/40 text-amber-400"
-                  : "bg-slate-800 border-slate-700 text-slate-400"
+                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                  : "bg-white border-slate-200 text-slate-600"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  isLive ? "bg-red-500 animate-ping" : "bg-slate-500"
+                  isLive ? "bg-red-500 animate-ping" : "bg-slate-400"
                 }`}
               />
               {isLive ? "LIVE NOW" : auctionStatus === "Paused" ? "PAUSED" : "READY"}
             </span>
 
             {currentPlayer && isLive && (
-              <span className="text-slate-400 text-xs font-semibold">
+              <span className="text-slate-600 text-xs font-semibold">
                 On Block:{" "}
-                <span className="text-white font-black">{currentPlayer.name}</span>
+                <span className="text-slate-950 font-black">{currentPlayer.name}</span>
                 {" · "}
-                <span className="text-amber-400 font-mono font-black">
+                <span className="text-amber-700 font-mono font-black">
                   {highestBid ? formatPKR(highestBid.amount) : formatPKR(currentPlayer.basePrice)}
                 </span>
                 {" · "}
-                <span className="text-red-400 font-mono font-black">{timer}s</span>
+                <span className="text-red-700 font-mono font-black">{timer}s</span>
               </span>
             )}
 
-            <span className="text-slate-500 text-xs">
+            <span className="text-slate-600 text-xs font-semibold">
               {totalClaimed}/{franchises.length} Teams Joined
             </span>
           </div>
 
           {/* Three Entry Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 w-full max-w-3xl">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 w-full max-w-5xl">
             {/* FRANCHISE OWNER */}
             <button
               onClick={() => isSupabaseConfigured() ? router.push("/join") : setMode("owner")}
-              className="group relative overflow-hidden rounded-3xl border-2 border-emerald-500/30 bg-gradient-to-b from-emerald-950/80 to-slate-950/80 p-6 text-left hover:border-emerald-500/70 hover:shadow-2xl hover:shadow-emerald-500/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
+              className="landing-role-card group relative overflow-hidden rounded-3xl border border-emerald-200 bg-white/80 backdrop-blur-xl p-5 sm:p-6 text-left shadow-lg shadow-emerald-950/[0.04] hover:border-emerald-300 hover:shadow-2xl hover:shadow-emerald-700/10 transition-all duration-300 hover:-translate-y-1 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/20"
             >
-              <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="absolute inset-0 bg-gradient-to-br from-emerald-100/75 via-white/20 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
               <div className="relative z-10">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                  <Gavel className="w-7 h-7 text-emerald-400" />
+                <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                  <Gavel className="w-7 h-7 text-emerald-700" />
                 </div>
-                <h3 className="text-lg font-black text-white mb-1">Franchise Owner</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-lg font-black text-slate-900 mb-1">Franchise Owner</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
                   Enter team code, claim your franchise and bid live in the auction.
                 </p>
-                <div className="mt-4 flex items-center gap-1 text-emerald-400 text-xs font-black group-hover:gap-2 transition-all">
+                <div className="mt-5 flex items-center gap-1 text-emerald-800 text-xs font-black group-hover:gap-2 transition-all">
                   Join as Owner <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </div>
@@ -263,18 +279,18 @@ export default function LandingPage() {
             {/* SPECTATOR */}
             <button
               onClick={handleSpectate}
-              className="group relative overflow-hidden rounded-3xl border-2 border-blue-500/30 bg-gradient-to-b from-blue-950/80 to-slate-950/80 p-6 text-left hover:border-blue-500/70 hover:shadow-2xl hover:shadow-blue-500/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
+              className="landing-role-card group relative overflow-hidden rounded-3xl border border-blue-200 bg-white/80 backdrop-blur-xl p-5 sm:p-6 text-left shadow-lg shadow-blue-950/[0.04] hover:border-blue-300 hover:shadow-2xl hover:shadow-blue-700/10 transition-all duration-300 hover:-translate-y-1 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20"
             >
-              <div className="absolute inset-0 bg-gradient-to-b from-blue-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="absolute inset-0 bg-gradient-to-br from-blue-100/75 via-white/20 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
               <div className="relative z-10">
-                <div className="w-14 h-14 rounded-2xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                  <Eye className="w-7 h-7 text-blue-400" />
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                  <Eye className="w-7 h-7 text-blue-700" />
                 </div>
-                <h3 className="text-lg font-black text-white mb-1">Spectator</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-lg font-black text-slate-900 mb-1">Spectator</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
                   Watch the live auction in real-time. Read-only access — no bidding.
                 </p>
-                <div className="mt-4 flex items-center gap-1 text-blue-400 text-xs font-black group-hover:gap-2 transition-all">
+                <div className="mt-5 flex items-center gap-1 text-blue-800 text-xs font-black group-hover:gap-2 transition-all">
                   Watch Live <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </div>
@@ -283,18 +299,18 @@ export default function LandingPage() {
             {/* ADMIN */}
             <button
               onClick={() => setMode("admin")}
-              className="group relative overflow-hidden rounded-3xl border-2 border-amber-500/30 bg-gradient-to-b from-amber-950/80 to-slate-950/80 p-6 text-left hover:border-amber-500/70 hover:shadow-2xl hover:shadow-amber-500/20 transition-all duration-300 hover:-translate-y-1 active:scale-95"
+              className="landing-role-card group relative overflow-hidden rounded-3xl border border-amber-200 bg-white/80 backdrop-blur-xl p-5 sm:p-6 text-left shadow-lg shadow-amber-950/[0.04] hover:border-amber-300 hover:shadow-2xl hover:shadow-amber-700/10 transition-all duration-300 hover:-translate-y-1 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-500/20"
             >
-              <div className="absolute inset-0 bg-gradient-to-b from-amber-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="absolute inset-0 bg-gradient-to-br from-amber-100/80 via-white/20 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
               <div className="relative z-10">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                  <Crown className="w-7 h-7 text-amber-400" />
+                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                  <Crown className="w-7 h-7 text-amber-700" />
                 </div>
-                <h3 className="text-lg font-black text-white mb-1">Auctioneer</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-lg font-black text-slate-900 mb-1">Auctioneer</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
                   Control the auction room, manage players, rules and franchises.
                 </p>
-                <div className="mt-4 flex items-center gap-1 text-amber-400 text-xs font-black group-hover:gap-2 transition-all">
+                <div className="mt-5 flex items-center gap-1 text-amber-800 text-xs font-black group-hover:gap-2 transition-all">
                   Auctioneer Login <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </div>
@@ -302,18 +318,19 @@ export default function LandingPage() {
           </div>
 
           {/* Franchise Status Strip */}
-          <div className="mt-10 w-full max-w-3xl">
-            <p className="text-slate-500 text-xs font-bold uppercase tracking-widest mb-3 text-center">
-              Franchise Status
-            </p>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+          <div className="landing-franchises mt-8 sm:mt-10 w-full max-w-5xl rounded-3xl border border-white/80 bg-white/55 backdrop-blur-md p-4 sm:p-5 shadow-lg shadow-slate-900/[0.04]">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <p className="text-slate-800 text-xs font-black uppercase tracking-[0.16em]">Franchise Status</p>
+              <span className="text-slate-500 text-[11px] font-semibold">{franchises.length} teams · live availability</span>
+            </div>
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-3">
               {franchises.map((f) => (
                 <div
                   key={f.id}
-                  className={`rounded-xl p-2 text-center border transition-all ${
+                  className={`rounded-2xl p-2.5 text-center border transition-all hover:-translate-y-0.5 hover:shadow-md ${
                     f.isClaimed
                       ? "border-emerald-500/40 bg-emerald-950/40"
-                      : "border-slate-800 bg-slate-900/40"
+                      : "border-slate-200 bg-white/75"
                   }`}
                   style={{
                     borderColor: `${f.primaryColor}66`,
@@ -324,7 +341,7 @@ export default function LandingPage() {
                   <FranchiseLogo franchise={f} size={34} className="mx-auto mb-1 rounded-lg" />
                   <span
                     className={`text-[9px] font-bold ${
-                      f.isClaimed ? "text-emerald-400" : "text-slate-500"
+                      f.isClaimed ? "text-emerald-800" : "text-slate-500"
                     }`}
                   >
                     {f.isClaimed ? "✓" : "FREE"}
@@ -334,7 +351,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <p className="mt-8 text-slate-600 text-[11px] text-center">
+          <p className="mt-7 text-slate-500 text-[11px] text-center">
             HBL PSL 12 Live Mock Auction · Real-time Multi-Device Platform
           </p>
         </div>
@@ -347,19 +364,19 @@ export default function LandingPage() {
   // ============================================================
   if (mode === "admin") {
     return (
-      <div className="min-h-screen bg-[#060d14] flex items-center justify-center px-4">
+      <div className="landing-backdrop min-h-[100svh] flex items-center justify-center px-4 py-10 text-slate-900" style={atmosphereStyle}>
         <div className="w-full max-w-sm">
           <button
             onClick={() => { setMode("home"); setError(null); }}
-            className="flex items-center gap-2 text-slate-400 hover:text-white text-xs font-bold mb-6 transition-colors"
+            className="flex items-center gap-2 text-slate-600 hover:text-slate-950 text-xs font-bold mb-6 transition-colors"
           >
             ← Back
           </button>
 
-          <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-b from-amber-950/60 to-slate-950/80 p-8 shadow-2xl shadow-amber-900/20">
+          <div className="landing-panel rounded-3xl border border-amber-200 bg-white/90 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-amber-950/10">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center">
-                <Crown className="w-6 h-6 text-amber-400" />
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+                <Crown className="w-6 h-6 text-amber-700" />
               </div>
               <div>
                 <h2 className="text-xl font-black text-white">
@@ -465,7 +482,7 @@ export default function LandingPage() {
   // ============================================================
   if (mode === "owner") {
     return (
-      <div className="min-h-screen bg-[#060d14] flex items-center justify-center px-4">
+      <div className="landing-backdrop min-h-[100svh] flex items-center justify-center px-4 py-10 text-slate-900" style={atmosphereStyle}>
         <div className="w-full max-w-md">
           <button
             onClick={() => {
@@ -476,18 +493,18 @@ export default function LandingPage() {
               setOwnerCode("");
               setOwnerName("");
             }}
-            className="flex items-center gap-2 text-slate-400 hover:text-white text-xs font-bold mb-6 transition-colors"
+            className="flex items-center gap-2 text-slate-600 hover:text-slate-950 text-xs font-bold mb-6 transition-colors"
           >
             ← Back
           </button>
 
-          <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-b from-emerald-950/60 to-slate-950/80 p-8 shadow-2xl shadow-emerald-900/20">
+          <div className="landing-panel rounded-3xl border border-emerald-200 bg-white/90 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-emerald-950/10">
             {/* Step indicator */}
             <div className="flex items-center gap-2 mb-6">
               <div
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase border ${
                   ownerStep === "code"
-                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-400"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-slate-800 border-slate-700 text-slate-500"
                 }`}
               >
@@ -497,9 +514,9 @@ export default function LandingPage() {
               <div
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase border ${
                   ownerStep === "name"
-                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-400"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : ownerStep === "done"
-                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-400"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-slate-800 border-slate-700 text-slate-500"
                 }`}
               >
@@ -572,8 +589,8 @@ export default function LandingPage() {
                             f.isClaimed && f.ownerName
                               ? "border-slate-800 bg-slate-900/30 text-slate-600 cursor-not-allowed"
                               : ownerCode === f.shortName
-                              ? "border-emerald-500 bg-emerald-950 text-emerald-400"
-                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-500/50 hover:text-white"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                              : "border-slate-300 bg-white text-slate-700 hover:border-emerald-500/50 hover:text-emerald-800"
                           }`}
                         >
                           <FranchiseLogo franchise={f} size={30} className="mx-auto mb-1 rounded-lg" />

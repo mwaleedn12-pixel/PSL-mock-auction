@@ -201,7 +201,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [rtmState, setRtmState] = useState<RtmState | null>(null);
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-  const [themeMode, setThemeMode] = useState<"broadcast_dark" | "stadium_light">("broadcast_dark");
+  const [themeMode, setThemeMode] = useState<"broadcast_dark" | "stadium_light">("stadium_light");
   const [announcementOverlay, setAnnouncementOverlay] = useState<{
     type: "sold" | "unsold";
     player: Player;
