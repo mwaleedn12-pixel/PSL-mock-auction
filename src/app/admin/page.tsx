@@ -373,7 +373,7 @@ export default function AdminControlPanelPage() {
           }`}
         >
           <RefreshCw className="w-4 h-4" />
-          <span>5. Trade Desk ({tradeOffers.filter(t => t.status === 'accepted').length})</span>
+          <span>5. Trade ({tradeOffers.filter(t => t.status === 'pending' || t.status === 'accepted').length})</span>
         </button>
 
         <button
@@ -977,13 +977,13 @@ export default function AdminControlPanelPage() {
                       </p>
                     </div>
 
-                    {trade.status === 'accepted' && (
+                    {(trade.status === 'pending' || trade.status === 'accepted') && (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleTradeAction(trade.id, 'admin_approve')}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
                         >
-                          Approve Trade
+                          Accept &amp; Execute
                         </button>
                         <button
                           onClick={() => handleTradeAction(trade.id, 'reject')}

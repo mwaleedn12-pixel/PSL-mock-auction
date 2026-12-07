@@ -9,7 +9,6 @@ import { BidControls } from "@/components/BidControls";
 import { FranchiseComparisonMatrix } from "@/components/FranchiseComparisonMatrix";
 import { RtmModal } from "@/components/RtmModal";
 import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOverlay";
-import { LiveAuctionActivityFeed } from "@/components/LiveAuctionActivityFeed";
 import { AudioToggle } from "@/components/AudioToggle";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
@@ -197,7 +196,17 @@ export default function LiveAuctionArenaPage() {
   });
 
   return (
-    <div className="space-y-4 animate-fadeIn pb-16">
+    <div
+      className={`min-h-screen space-y-4 animate-fadeIn pb-16 ${role === "spectator" || role === "team_owner" ? "rounded-3xl p-3 sm:p-5" : ""}`}
+      style={role === "spectator" ? {
+        backgroundImage: `${franchises.flatMap((franchise, index) => [
+          `radial-gradient(ellipse 30rem 23rem at ${(index * 37 + 12) % 100}% ${(index * 29 + 15) % 100}%, color-mix(in srgb, ${franchise.primaryColor} 13%, transparent), transparent 72%)`,
+          `radial-gradient(ellipse 24rem 18rem at ${(index * 41 + 48) % 100}% ${(index * 31 + 38) % 100}%, color-mix(in srgb, ${franchise.secondaryColor} 9%, transparent), transparent 74%)`,
+        ]).join(", ")}, linear-gradient(145deg, #f8fbff 0%, #f3f7fc 54%, #fffaf1 100%)`,
+      } : role === "team_owner" && activeFranchise ? {
+        backgroundImage: `radial-gradient(ellipse at top left, color-mix(in srgb, ${activeFranchise.primaryColor} 18%, transparent), transparent 55%), radial-gradient(ellipse at bottom right, color-mix(in srgb, ${activeFranchise.secondaryColor} 14%, transparent), transparent 55%), linear-gradient(145deg, #f8fbff, #f3f7fc)`,
+      } : undefined}
+    >
       {/* Realtime Broadcast Sold / Unsold Celebration Overlay */}
       <AuctionAnnouncementOverlay />
 
@@ -370,7 +379,7 @@ export default function LiveAuctionArenaPage() {
             )}
           </div>
         </div>
-      ) : (
+      ) : role === "spectator" ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-2.5 px-4 shadow-sm flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
@@ -395,6 +404,14 @@ export default function LiveAuctionArenaPage() {
             </Link>
           </div>
         </div>
+      ) : (
+        <div className="bg-white/90 backdrop-blur border border-amber-200 rounded-2xl p-3 px-4 shadow-sm flex items-center justify-between gap-3 text-xs">
+          <div>
+            <strong className="text-slate-900 uppercase tracking-wide">Auctioneer Control Room</strong>
+            <span className="ml-2 text-slate-500">{settings.name} · {auctionStatus}</span>
+          </div>
+          <Link href="/admin" className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">Setup, Queue &amp; Trade Controls →</Link>
+        </div>
       )}
 
       {/* ======================================================== */}
@@ -415,7 +432,7 @@ export default function LiveAuctionArenaPage() {
           <span>1. Live Bidding Arena</span>
         </button>
 
-        <button
+        {role !== "spectator" && <button
           onClick={() => setActiveMainTab("purses")}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl whitespace-nowrap transition-colors ${
             activeMainTab === "purses"
@@ -425,7 +442,7 @@ export default function LiveAuctionArenaPage() {
         >
           <Shield className="w-3.5 h-3.5" />
           <span>2. Purses &amp; Stats</span>
-        </button>
+        </button>}
 
         <button
           onClick={() => setActiveMainTab("squads")}
@@ -436,10 +453,10 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <Users className="w-3.5 h-3.5" />
-          <span>3. Squads &amp; Trade Desk</span>
+          <span>{role === "spectator" ? "2. Squads" : "3. Squads &amp; Trade Desk"}</span>
         </button>
 
-        <button
+        {role !== "spectator" && <button
           onClick={() => setActiveMainTab("players")}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl whitespace-nowrap transition-colors ${
             activeMainTab === "players"
@@ -448,10 +465,15 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <Heart className="w-3.5 h-3.5" />
-          <span>{role === "team_owner" ? `4. My Player Watchlist (${myWatchlist.length})` : "4. Player Board"}</span>
+          <span>{role === "team_owner" ? `4. Player Pool &amp; Wishlist (${myWatchlist.length})` : "4. Player Board"}</span>
         </button>
+        }
 
-        <button
+        {role === "team_owner" && <Link href="/squads" className="flex items-center gap-1.5 px-4 py-2 rounded-xl whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-slate-50">
+          <Users className="w-3.5 h-3.5" /><span>Playing XI</span>
+        </Link>}
+
+        {role !== "spectator" && <button
           onClick={() => setActiveMainTab("rules")}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl whitespace-nowrap transition-colors ${
             activeMainTab === "rules"
@@ -461,7 +483,7 @@ export default function LiveAuctionArenaPage() {
         >
           <Sliders className="w-3.5 h-3.5" />
           <span>5. Auction Rules</span>
-        </button>
+        </button>}
 
         <button
           onClick={() => setActiveMainTab("chat")}
@@ -475,7 +497,7 @@ export default function LiveAuctionArenaPage() {
           <span>6. {role === "spectator" ? "Public Chat" : "Live Chat"} ({messages.filter((message) => role === "spectator" ? message.channel === "spectators" : true).length})</span>
         </button>
 
-        <button
+        {role !== "spectator" && <button
           onClick={() => setActiveMainTab("summary")}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl whitespace-nowrap transition-colors ${
             activeMainTab === "summary"
@@ -485,7 +507,7 @@ export default function LiveAuctionArenaPage() {
         >
           <FileSpreadsheet className="w-3.5 h-3.5" />
           <span>7. Summary &amp; Downloads</span>
-        </button>
+        </button>}
       </div>
 
       {/* ======================================================== */}
@@ -555,9 +577,6 @@ export default function LiveAuctionArenaPage() {
             {/* Interactive Bidding & Franchise Controls */}
             <BidControls />
 
-            {/* Live Streaming Activity Feed */}
-            <LiveAuctionActivityFeed maxItems={6} />
-
             {/* Live Player Bid Timeline History Card */}
             <div className={`border rounded-2xl p-4 shadow-sm transition-colors ${
               isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
@@ -607,7 +626,7 @@ export default function LiveAuctionArenaPage() {
       {/* ======================================================== */}
       {/* TAB 2: PURSES & TEAM PARTICIPATION MATRIX                */}
       {/* ======================================================== */}
-      {activeMainTab === "purses" && (
+      {activeMainTab === "purses" && role !== "spectator" && (
         <div className="space-y-4">
           <FranchiseComparisonMatrix />
         </div>
@@ -618,6 +637,7 @@ export default function LiveAuctionArenaPage() {
       {/* ======================================================== */}
       {activeMainTab === "squads" && (
         <div className="space-y-6">
+          {role === "spectator" && <FranchiseComparisonMatrix />}
           {/* Detailed Squad Composition Grid */}
           <div className={`rounded-3xl border p-6 shadow-sm transition-colors ${
             isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
@@ -752,13 +772,37 @@ export default function LiveAuctionArenaPage() {
               )}
             </div>
           )}
+
+          <div className="bg-white/95 rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
+            <div>
+              <h3 className="text-base font-black text-slate-900">Trade Activity</h3>
+              <p className="text-xs text-slate-500">Franchise trade proposals and their current review status.</p>
+            </div>
+            {tradeOffers.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-500">No trade proposals yet.</p>
+            ) : tradeOffers.map((trade) => {
+              const fromTeam = franchises.find((franchise) => franchise.id === trade.fromFranchiseId);
+              const toTeam = franchises.find((franchise) => franchise.id === trade.toFranchiseId);
+              const offered = players.find((player) => player.id === trade.offeredPlayerId);
+              const requested = players.find((player) => player.id === trade.requestedPlayerId);
+              return (
+                <div key={trade.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <span className="font-bold text-slate-800">
+                    {fromTeam?.name || "Franchise"} → {toTeam?.name || "Franchise"}: {offered?.name || "Cash offer"} for {requested?.name || "Cash request"}
+                    {trade.offeredCash ? ` + ${formatPKR(trade.offeredCash)}` : ""}
+                  </span>
+                  <span className="rounded-full bg-white px-2.5 py-1 font-black uppercase text-slate-600 border border-slate-200">{trade.status.replaceAll("_", " ")}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {/* ======================================================== */}
       {/* TAB 4: PLAYER LIST & WISHLIST WITH HEART ICONS           */}
       {/* ======================================================== */}
-      {activeMainTab === "players" && (
+      {activeMainTab === "players" && role !== "spectator" && (
         <div className={`rounded-3xl border p-6 shadow-sm space-y-4 transition-colors ${
           isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
         }`}>
@@ -1062,7 +1106,7 @@ export default function LiveAuctionArenaPage() {
       {/* ======================================================== */}
       {/* TAB 7: SUMMARY, WHATSAPP SHARE & DOWNLOADS               */}
       {/* ======================================================== */}
-      {activeMainTab === "summary" && (
+      {activeMainTab === "summary" && role !== "spectator" && (
         <div className={`rounded-3xl border p-6 shadow-sm space-y-6 transition-colors ${
           isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
         }`}>

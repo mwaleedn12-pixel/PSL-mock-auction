@@ -2410,7 +2410,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             return f;
           });
         }
-        return { ...t, status: 'accepted' as const };
+        return { ...t, status: action === "admin_approve" ? 'approved_by_admin' as const : 'accepted' as const };
       } else if (action === "reject") {
         return { ...t, status: 'rejected' as const };
       } else if (action === "cancel") {

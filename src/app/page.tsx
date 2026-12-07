@@ -317,40 +317,6 @@ export default function LandingPage() {
             </button>
           </div>
 
-          {/* Franchise Status Strip */}
-          <div className="landing-franchises mt-8 sm:mt-10 w-full max-w-5xl rounded-3xl border border-white/80 bg-white/55 backdrop-blur-md p-4 sm:p-5 shadow-lg shadow-slate-900/[0.04]">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <p className="text-slate-800 text-xs font-black uppercase tracking-[0.16em]">Franchise Status</p>
-              <span className="text-slate-500 text-[11px] font-semibold">{franchises.length} teams · live availability</span>
-            </div>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-3">
-              {franchises.map((f) => (
-                <div
-                  key={f.id}
-                  className={`rounded-2xl p-2.5 text-center border transition-all hover:-translate-y-0.5 hover:shadow-md ${
-                    f.isClaimed
-                      ? "border-emerald-500/40 bg-emerald-950/40"
-                      : "border-slate-200 bg-white/75"
-                  }`}
-                  style={{
-                    borderColor: `${f.primaryColor}66`,
-                    background: `linear-gradient(145deg, ${f.primaryColor}20, ${f.secondaryColor}12)`,
-                  }}
-                  title={f.isClaimed ? `${f.name} — ${f.ownerName}` : `${f.name} — Available`}
-                >
-                  <FranchiseLogo franchise={f} size={34} className="mx-auto mb-1 rounded-lg" />
-                  <span
-                    className={`text-[9px] font-bold ${
-                      f.isClaimed ? "text-emerald-800" : "text-slate-500"
-                    }`}
-                  >
-                    {f.isClaimed ? "✓" : "FREE"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
           <p className="mt-7 text-slate-500 text-[11px] text-center">
             HBL PSL 12 Live Mock Auction · Real-time Multi-Device Platform
           </p>
