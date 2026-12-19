@@ -12,7 +12,6 @@ import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOver
 import { AudioToggle } from "@/components/AudioToggle";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
-import { isSupabaseConfigured } from "@/lib/supabase";
 import { getWhatsAppShareUrl, exportAuctionToExcel, exportPlayersToCsv, exportSquadsToCsv } from "@/lib/export";
 import {
   Gavel,
@@ -58,7 +57,6 @@ export default function LiveAuctionArenaPage() {
   const {
     role,
     authenticatedFranchiseId,
-    switchRoleDirectly,
     auctionStatus,
     players,
     currentPlayer,
@@ -90,9 +88,6 @@ export default function LiveAuctionArenaPage() {
     deleteMessage,
     themeMode,
     toggleThemeMode,
-    tradeOffers,
-    handleTradeAction,
-    proposeTrade,
     eventLogs,
     isCloudConnected,
     rtmState,
@@ -112,6 +107,8 @@ export default function LiveAuctionArenaPage() {
   );
   const visibleChatChannel = role === "spectator" ? "spectators" : chatChannel;
   useEffect(() => {
+    setActiveMainTab("arena");
+    setChatMessageInput("");
     setChatChannel(role === "spectator" ? "spectators" : "owners");
   }, [role]);
   const [chatMessageInput, setChatMessageInput] = useState("");
@@ -120,13 +117,6 @@ export default function LiveAuctionArenaPage() {
   const [playerSearchQuery, setPlayerSearchQuery] = useState("");
   const [playerCategoryFilter, setPlayerCategoryFilter] = useState<string>("all");
   const [showOnlyWishlist, setShowOnlyWishlist] = useState(false);
-
-  // Trade Desk form state
-  const [tradeTargetFranchiseId, setTradeTargetFranchiseId] = useState<string>("");
-  const [tradeOfferedPlayerId, setTradeOfferedPlayerId] = useState<string>("");
-  const [tradeRequestedPlayerId, setTradeRequestedPlayerId] = useState<string>("");
-  const [tradeCashOffer, setTradeCashOffer] = useState<number | "">("");
-  const [tradeSuccessMsg, setTradeSuccessMsg] = useState<string | null>(null);
 
   // Link copy state
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
@@ -158,25 +148,6 @@ export default function LiveAuctionArenaPage() {
     if (!chatMessageInput.trim()) return;
     sendMessage(visibleChatChannel, chatMessageInput.trim());
     setChatMessageInput("");
-  };
-
-  const handleProposeTrade = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeFranchise || !tradeTargetFranchiseId) return;
-
-    proposeTrade({
-      fromFranchiseId: activeFranchise.id,
-      toFranchiseId: tradeTargetFranchiseId,
-      offeredPlayerId: tradeOfferedPlayerId || undefined,
-      requestedPlayerId: tradeRequestedPlayerId || undefined,
-      offeredCash: typeof tradeCashOffer === "number" ? tradeCashOffer : undefined,
-    });
-
-    setTradeSuccessMsg("Trade proposal sent! Awaiting response from target franchise.");
-    setTradeOfferedPlayerId("");
-    setTradeRequestedPlayerId("");
-    setTradeCashOffer("");
-    setTimeout(() => setTradeSuccessMsg(null), 4000);
   };
 
   // Filtered Players for Player List Tab
@@ -358,12 +329,14 @@ export default function LiveAuctionArenaPage() {
                   <Pause className="w-3.5 h-3.5" /> Pause
                 </button>
                 <button
+                  disabled={!highestBid || !isTimerRunning}
                   onClick={() => finalizePlayer(true)}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white transition-colors shadow"
                 >
                   <CheckCircle className="w-3.5 h-3.5" /> Hammer Down (Sell)
                 </button>
                 <button
+                  disabled={!isTimerRunning}
                   onClick={() => finalizePlayer(false)}
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white transition-colors shadow"
                 >
@@ -453,7 +426,7 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <Users className="w-3.5 h-3.5" />
-          <span>{role === "spectator" ? "2. Squads" : "3. Squads &amp; Trade Desk"}</span>
+          <span>{role === "spectator" ? "2. Squads" : "3. Squads & Trade Desk"}</span>
         </button>
 
         {role !== "spectator" && <button
@@ -465,7 +438,7 @@ export default function LiveAuctionArenaPage() {
           }`}
         >
           <Heart className="w-3.5 h-3.5" />
-          <span>{role === "team_owner" ? `4. Player Pool &amp; Wishlist (${myWatchlist.length})` : "4. Player Board"}</span>
+          <span>{role === "team_owner" ? `4. Player Pool & Wishlist (${myWatchlist.length})` : "4. Player Board"}</span>
         </button>
         }
 
@@ -692,114 +665,14 @@ export default function LiveAuctionArenaPage() {
             </div>
           </div>
 
-          {/* Trade Desk Form & Active Proposals */}
-          {settings.allowTradesBeforeAuction && (
-            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
-                    <RefreshCw className="w-5 h-5 text-emerald-600" />
-                    <span>Interactive Franchise Trade Desk</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Propose player-for-player, player-for-money, or player+cash trades. Requires mutual agreement + admin approval.
-                  </p>
-                </div>
-              </div>
-
-              {tradeSuccessMsg && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs rounded-xl flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600" />
-                  <span>{tradeSuccessMsg}</span>
-                </div>
-              )}
-
-              {/* Propose Trade Form for Franchise Owners */}
-              {role === "team_owner" && activeFranchise && (
-                <form onSubmit={handleProposeTrade} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Target Franchise</label>
-                    <select
-                      value={tradeTargetFranchiseId}
-                      onChange={(e) => setTradeTargetFranchiseId(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-900 bg-white"
-                    >
-                      <option value="">Select Team</option>
-                      {franchises.filter(f => f.id !== activeFranchise.id).map(f => (
-                        <option key={f.id} value={f.id}>{f.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Offer My Player</label>
-                    <select
-                      value={tradeOfferedPlayerId}
-                      onChange={(e) => setTradeOfferedPlayerId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-900 bg-white"
-                    >
-                      <option value="">(None / Money Only)</option>
-                      {players.filter(p => p.soldToFranchiseId === activeFranchise.id).map(p => (
-                        <option key={p.id} value={p.id}>{p.name} ({formatPKR(p.soldPrice || p.basePrice)})</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Target Player</label>
-                    <select
-                      value={tradeRequestedPlayerId}
-                      onChange={(e) => setTradeRequestedPlayerId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-900 bg-white"
-                    >
-                      <option value="">(None / Money Only)</option>
-                      {players.filter(p => tradeTargetFranchiseId && p.soldToFranchiseId === tradeTargetFranchiseId).map(p => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex items-end gap-2">
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors shadow"
-                    >
-                      Submit Proposal
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
+          {role !== "spectator" && (
+            <Link href="/trade" className="inline-flex rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white">
+              Open Trade Centre →
+            </Link>
           )}
-
-          <div className="bg-white/95 rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
-            <div>
-              <h3 className="text-base font-black text-slate-900">Trade Activity</h3>
-              <p className="text-xs text-slate-500">Franchise trade proposals and their current review status.</p>
-            </div>
-            {tradeOffers.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-500">No trade proposals yet.</p>
-            ) : tradeOffers.map((trade) => {
-              const fromTeam = franchises.find((franchise) => franchise.id === trade.fromFranchiseId);
-              const toTeam = franchises.find((franchise) => franchise.id === trade.toFranchiseId);
-              const offered = players.find((player) => player.id === trade.offeredPlayerId);
-              const requested = players.find((player) => player.id === trade.requestedPlayerId);
-              return (
-                <div key={trade.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <span className="font-bold text-slate-800">
-                    {fromTeam?.name || "Franchise"} → {toTeam?.name || "Franchise"}: {offered?.name || "Cash offer"} for {requested?.name || "Cash request"}
-                    {trade.offeredCash ? ` + ${formatPKR(trade.offeredCash)}` : ""}
-                  </span>
-                  <span className="rounded-full bg-white px-2.5 py-1 font-black uppercase text-slate-600 border border-slate-200">{trade.status.replaceAll("_", " ")}</span>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
 
-      {/* ======================================================== */}
       {/* TAB 4: PLAYER LIST & WISHLIST WITH HEART ICONS           */}
       {/* ======================================================== */}
       {activeMainTab === "players" && role !== "spectator" && (
@@ -962,7 +835,7 @@ export default function LiveAuctionArenaPage() {
       {/* ======================================================== */}
       {/* TAB 5: OFFICIAL AUCTION RULES                            */}
       {/* ======================================================== */}
-      {activeMainTab === "rules" && (
+      {activeMainTab === "rules" && role !== "spectator" && (
         <div className={`rounded-3xl border p-6 sm:p-8 shadow-sm space-y-6 transition-colors ${
           isDark ? "bg-slate-900 border-slate-800 text-white" : "bg-white border-slate-200"
         }`}>
@@ -1082,13 +955,13 @@ export default function LiveAuctionArenaPage() {
           </div>
 
           {/* Send Message Input */}
-          {isSupabaseConfigured() && role === "spectator" ? (
+          {role === "spectator" ? (
             <p className="text-xs text-slate-500 rounded-xl border border-slate-200 bg-slate-50 p-3">Spectator access is read-only. Sign in as a team owner to join the chat.</p>
           ) : <form onSubmit={handleSendChatMessage} className="flex gap-2 text-xs">
             <input
               type="text"
               placeholder={`Send message in ${visibleChatChannel === "owners" ? "Owners & Auctioneer Room" : "Public Stream"}...`}
-              value={chatMessageInput}
+              maxLength={500} value={chatMessageInput}
               onChange={(e) => setChatMessageInput(e.target.value)}
               className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-emerald-500"
             />

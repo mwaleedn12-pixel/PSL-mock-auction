@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
-import { formatPKR } from "@/lib/rules";
+import { formatPKR, tradesOpen } from "@/lib/rules";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
 import {
   ArrowLeftRight,
@@ -18,7 +18,7 @@ import {
 
 export default function TradeCentrePage() {
   const {
-    role,
+    role, settings, auctionStatus,
     franchises,
     players,
     tradeOffers,
@@ -28,8 +28,9 @@ export default function TradeCentrePage() {
   } = useAuction();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [fromTeamId, setFromTeamId] = useState(authenticatedFranchiseId || "iu");
-  const [toTeamId, setToTeamId] = useState("kk");
+  const fromTeamId = authenticatedFranchiseId;
+  const canPropose = role === "team_owner" && !!fromTeamId && tradesOpen(auctionStatus, settings);
+  const [toTeamId, setToTeamId] = useState(franchises.find(f => f.id !== fromTeamId)?.id || "");
   const [offeredPlayerId, setOfferedPlayerId] = useState("");
   const [requestedPlayerId, setRequestedPlayerId] = useState("");
   const [offeredCash, setOfferedCash] = useState<number>(0);
@@ -38,14 +39,15 @@ export default function TradeCentrePage() {
   const fromSquad = players.filter((p) => p.soldToFranchiseId === fromTeamId);
   const toSquad = players.filter((p) => p.soldToFranchiseId === toTeamId);
 
-  const handleCreateTrade = (e: React.FormEvent) => {
+  const handleCreateTrade = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fromTeamId || !canPropose) return;
     if (!offeredPlayerId || !requestedPlayerId) {
       alert("Please select both an offered player and a requested player.");
       return;
     }
 
-    proposeTrade({
+    const success = await proposeTrade({
       fromFranchiseId: fromTeamId,
       toFranchiseId: toTeamId,
       offeredPlayerId,
@@ -54,13 +56,14 @@ export default function TradeCentrePage() {
       notes,
     });
 
+    if (!success) return;
     setIsModalOpen(false);
     setNotes("");
     setOfferedCash(0);
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12">
+    <div className="space-y-6 animate-fadeIn rounded-3xl bg-slate-950 p-5 pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
@@ -68,16 +71,16 @@ export default function TradeCentrePage() {
             <ArrowLeftRight className="w-7 h-7 text-emerald-400" /> Trade Centre
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            FR-16: Franchise-to-franchise player transfers, player-plus-money deals, and administrative approval workflow.
+            {tradesOpen(auctionStatus, settings) ? "The receiving team accepts first. The auctioneer then approves the transfer." : "The trade window is closed."}
           </p>
         </div>
 
-        <button
+        {canPropose && <button
           onClick={() => setIsModalOpen(true)}
           className="px-5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-colors shadow-lg shadow-emerald-500/20"
         >
           <Plus className="w-4 h-4" /> Propose Trade
-        </button>
+        </button>}
       </div>
 
       {/* Trade Proposals List */}
@@ -86,7 +89,7 @@ export default function TradeCentrePage() {
           <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-500">
             <ArrowLeftRight className="w-10 h-10 mx-auto mb-2 text-slate-700" />
             <p className="font-semibold text-sm">No active trade proposals</p>
-            <p className="text-xs mt-1">Franchises can propose player trades or cash deals at any point!</p>
+            <p className="text-xs mt-1">Accepted offers need auctioneer approval.</p>
           </div>
         ) : (
           tradeOffers.map((trade) => {
@@ -160,31 +163,25 @@ export default function TradeCentrePage() {
                   </p>
                 )}
 
-                {/* Actions */}
-                {trade.status === "pending" && (
-                  <div className="pt-2 flex items-center justify-end gap-2">
-                    <button
-                      onClick={() => handleTradeAction(trade.id, "reject")}
-                      className="px-4 py-1.5 rounded-xl bg-red-950/40 hover:bg-red-950/60 border border-red-500/40 text-red-300 font-bold text-xs"
-                    >
-                      Reject Trade
-                    </button>
-                    <button
-                      onClick={() => handleTradeAction(trade.id, "accept")}
-                      className="px-4 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
-                    >
-                      Franchise Accept
-                    </button>
-                    {role === "admin" && (
-                      <button
-                        onClick={() => handleTradeAction(trade.id, "admin_approve")}
-                        className="px-5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider"
-                      >
-                        Auctioneer Final Approval
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap justify-end gap-3 text-sm font-bold">
+                  {trade.status === "pending" && fromTeamId === trade.fromFranchiseId && (
+                    <button className="text-slate-200" onClick={() => handleTradeAction(trade.id, "cancel")}>Cancel offer</button>
+                  )}
+                  {trade.status === "pending" && fromTeamId === trade.toFranchiseId && (
+                    <>
+                      <button className="text-red-300" onClick={() => handleTradeAction(trade.id, "reject")}>Reject</button>
+                      {canPropose && <button className="text-emerald-300" onClick={() => handleTradeAction(trade.id, "accept")}>Accept offer</button>}
+                    </>
+                  )}
+                  {role === "admin" && ["pending", "accepted"].includes(trade.status) && (
+                    <>
+                      <button className="text-red-300" onClick={() => handleTradeAction(trade.id, "reject")}>Reject</button>
+                      {trade.status === "accepted" && tradesOpen(auctionStatus, settings) && (
+                        <button className="text-emerald-300" onClick={() => handleTradeAction(trade.id, "admin_approve")}>Approve trade</button>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             );
           })
@@ -192,7 +189,7 @@ export default function TradeCentrePage() {
       </div>
 
       {/* Propose Trade Modal */}
-      {isModalOpen && (
+      {canPropose && isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
@@ -209,24 +206,14 @@ export default function TradeCentrePage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-400 font-bold mb-1">Your Franchise</label>
-                  <select
-                    value={fromTeamId}
-                    onChange={(e) => setFromTeamId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
-                  >
-                    {franchises.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
+                  <p className="py-2 font-bold text-white">{franchises.find(f => f.id === fromTeamId)?.name}</p>
                 </div>
 
                 <div>
                   <label className="block text-slate-400 font-bold mb-1">Target Franchise</label>
                   <select
                     value={toTeamId}
-                    onChange={(e) => setToTeamId(e.target.value)}
+                    onChange={(e) => { setToTeamId(e.target.value); setRequestedPlayerId(""); }}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
                   >
                     {franchises
@@ -278,7 +265,7 @@ export default function TradeCentrePage() {
                 <label className="block text-slate-400 font-bold mb-1">Additional Cash Offer (Optional PKR)</label>
                 <input
                   type="number"
-                  step="500000"
+                  min={0} step="500000"
                   value={offeredCash}
                   onChange={(e) => setOfferedCash(Number(e.target.value))}
                   placeholder="e.g. 5000000"
@@ -287,12 +274,12 @@ export default function TradeCentrePage() {
               </div>
 
               <div>
-                <label className="block text-slate-400 font-bold mb-1">Trade Notes / Strategy</label>
+                <label className="block text-slate-400 font-bold mb-1">Public trade note</label>
                 <textarea
                   rows={2}
-                  value={notes}
+                  maxLength={300} value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Add a proposal message or strategic reason..."
+                  placeholder="Public trade note (optional)"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
                 />
               </div>

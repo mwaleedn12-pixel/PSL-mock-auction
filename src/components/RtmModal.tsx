@@ -42,18 +42,11 @@ export const RtmModal: React.FC = () => {
       const remaining = Math.max(0, Math.ceil((rtmState.expiresAt! - Date.now()) / 1000));
       setRemainingSeconds(remaining);
 
-      if (remaining <= 0) {
-        clearInterval(interval);
-        if (rtmState.stage === "prompt_rtm") {
-          declineRtmInitial();
-        } else if (rtmState.stage === "rtm_decision") {
-          declineRtmFinal();
-        }
-      }
+      if (remaining <= 0) clearInterval(interval);
     }, 250);
 
     return () => clearInterval(interval);
-  }, [rtmState, declineRtmInitial, declineRtmFinal]);
+  }, [rtmState]);
 
   if (!rtmState || !rtmState.active) return null;
 
@@ -61,9 +54,9 @@ export const RtmModal: React.FC = () => {
   const originalTeam = franchises.find((f) => f.id === rtmState.originalFranchiseId);
   const highestBidderTeam = franchises.find((f) => f.id === rtmState.highestBidderFranchiseId);
 
-  const isOriginalTeamOwner = role === "team_owner" && activeFranchise?.id === rtmState.originalFranchiseId;
+  const isOriginalTeamOwner = !rtmState.decision && role === "team_owner" && activeFranchise?.id === rtmState.originalFranchiseId;
   const isHighestBidderOwner = role === "team_owner" && activeFranchise?.id === rtmState.highestBidderFranchiseId;
-  const isAdmin = role === "admin";
+  const isAdmin = role === "admin" && !rtmState.decision;
 
   const currentMinIncrement = getNextMinimumIncrement(rtmState.initialBidAmount);
   const suggestedMinRaise = rtmState.initialBidAmount + currentMinIncrement;
@@ -74,11 +67,11 @@ export const RtmModal: React.FC = () => {
     setRaiseError(null);
   };
 
-  const handleRaiseSubmit = (e: React.FormEvent) => {
+  const handleRaiseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRaiseError(null);
     const amountToSubmit = typeof customRaiseAmount === "number" ? customRaiseAmount : suggestedMinRaise;
-    const res = submitRtmRaise(amountToSubmit);
+    const res = await submitRtmRaise(amountToSubmit);
     if (!res.success) {
       setRaiseError(res.message);
     }

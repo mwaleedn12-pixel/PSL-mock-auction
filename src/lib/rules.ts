@@ -1,4 +1,4 @@
-import { Franchise, Player } from "@/types/auction";
+import type { AuctionSettings, AuctionStatus, Franchise, Player } from "@/types/auction";
 
 export function formatPKR(amount: number): string {
   if (amount >= 10000000) {
@@ -50,6 +50,7 @@ export function validateBid(
   maxSquadSize: number = 20,
   defaultBasePrice: number = 6000000 // 60 Lakh minimum base price
 ): { valid: boolean; reason?: string } {
+  if (!Number.isSafeInteger(proposedBid) || proposedBid <= 0) return { valid: false, reason: "Enter a positive, whole PKR amount." };
   // Check minimum increment
   const minRequired = currentHighestBid
     ? currentHighestBid + getNextMinimumIncrement(currentHighestBid)
@@ -114,7 +115,7 @@ export function validateBid(
 // - 3 to 4 Overseas players (at least 7 local)
 // - At least 1 Uncapped Under-23 player in Playing XI
 export function validatePlayingXI(
-  selectedPlayers: Player[]
+  selectedPlayers: Player[], settings?: AuctionSettings
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
@@ -123,20 +124,28 @@ export function validatePlayingXI(
   }
 
   const overseasCount = selectedPlayers.filter((p) => p.isOverseas).length;
-  if (overseasCount < 3) {
-    errors.push(`Playing XI must contain at least 3 overseas players (currently ${overseasCount}).`);
+  const min = settings?.minOverseasPlayingXI ?? 3;
+  const max = settings?.maxOverseasPlayingXI ?? 4;
+  const juniors = settings?.minUncappedU23PlayingXI ?? 1;
+  if (overseasCount < min) {
+    errors.push(`Playing XI must contain at least ${min} overseas players (currently ${overseasCount}).`);
   }
-  if (overseasCount > 4) {
-    errors.push(`Playing XI can contain at most 4 overseas players (currently ${overseasCount}).`);
+  if (overseasCount > max) {
+    errors.push(`Playing XI can contain at most ${max} overseas players (currently ${overseasCount}).`);
   }
 
   const u23UncappedInXI = selectedPlayers.filter((p) => p.isUnder23 && p.isUncapped).length;
-  if (u23UncappedInXI < 1) {
-    errors.push(`Playing XI must contain at least 1 uncapped Under-23 player (Section 7).`);
+  if (u23UncappedInXI < juniors) {
+    errors.push(`Playing XI must contain at least ${juniors} uncapped Under-23 player (Section 7).`);
   }
 
   return {
     valid: errors.length === 0,
     errors,
   };
+}
+
+export function tradesOpen(status: AuctionStatus, settings: AuctionSettings) {
+  if (status === "Live" || status === "Paused") return false;
+  return status === "Completed" ? settings.allowTradesAfterAuction !== false : settings.allowTradesBeforeAuction !== false;
 }

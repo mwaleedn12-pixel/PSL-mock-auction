@@ -44,6 +44,8 @@ export default function FranchiseDashboardPage() {
 
   const franchise = franchises.find((f) => f.id === selectedFranchiseId) || franchises[0];
 
+  const canEditPlayingXI = role === "admin" || (role === "team_owner" && authenticatedFranchiseId === franchise.id);
+
   // Squad metrics
   const squad = players.filter((p) => p.soldToFranchiseId === franchise.id);
   const domesticPlayers = squad.filter((p) => !p.isOverseas);
@@ -180,12 +182,12 @@ export default function FranchiseDashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
+            {canEditPlayingXI && <button
               onClick={() => setIsXIModalOpen(true)}
               className="px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-colors shadow-lg shadow-emerald-600/25"
             >
               <Users className="w-4 h-4" /> Playing XI ({franchise.playingXI?.length || 0}/11)
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -499,7 +501,7 @@ export default function FranchiseDashboardPage() {
       <PlayingXIModal
         franchise={franchise}
         allPlayers={players}
-        isOpen={isXIModalOpen}
+        isOpen={canEditPlayingXI && isXIModalOpen}
         onClose={() => setIsXIModalOpen(false)}
         onSave={(playerIds, cId, vcId) => savePlayingXI(franchise.id, playerIds, cId, vcId)}
       />

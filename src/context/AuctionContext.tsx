@@ -21,32 +21,38 @@ import { INITIAL_FRANCHISES } from "@/data/initialFranchises";
 import { INITIAL_PLAYERS } from "@/data/initialPlayers";
 import { PSL_11_SQUADS, Psl11SquadPlayer } from "@/data/psl11Squads";
 import { soundEngine } from "@/lib/audio";
-import { validateBid, getNextMinimumIncrement } from "@/lib/rules";
+import { validateBid, validatePlayingXI, getNextMinimumIncrement, tradesOpen, getMaxOverseasForSquadSize } from "@/lib/rules";
 import confetti from "canvas-confetti";
 import {
   getSupabase,
   isSupabaseConfigured,
-  fetchRemoteAuctionState,
-  saveRemoteAuctionState,
-  recordSupabaseBid,
   DEFAULT_ROOM_ID,
 } from "@/lib/supabase";
-import { RealtimeChannel } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
+
+type RoomRow = { state: Record<string, unknown>; revision: number };
+type ActionResult = { success: boolean; message: string };
+
+function ownerMessage(row: Record<string, unknown>): AuctionMessage {
+  return {
+    id: String(row.id), senderId: String(row.sender_id), senderName: String(row.sender_name),
+    senderRole: row.sender_role as UserRole, franchiseId: row.franchise_id as string | undefined,
+    franchiseName: INITIAL_FRANCHISES.find(team => team.id === row.franchise_id)?.name,
+    channel: "owners", text: String(row.message), timestamp: Date.parse(String(row.created_at)),
+  };
+}
 
 interface AuctionContextType {
+  accountEmail: string;
   // Authentication & RBAC (3 Roles: admin, team_owner, spectator)
   role: UserRole;
   authenticatedFranchiseId: string | null;
   activeFranchise: Franchise | undefined;
   loginWithAccount: (email: string, password: string, expectedRole: "admin" | "team_owner") => Promise<{ success: boolean; message: string }>;
-  signupAdmin: (email: string, password: string, name: string) => Promise<{ success: boolean; message: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
   registerTeamOwner: (email: string, password: string, name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
   issueFranchiseInvite: (franchiseId: string) => Promise<{ success: boolean; code?: string; message: string }>;
-  loginAsAdmin: (password: string) => { success: boolean; message: string };
-  loginAsTeamOwner: (passkey: string, roomCode?: string) => { success: boolean; message: string };
   logoutToSpectator: () => void;
-  switchRoleDirectly: (newRole: UserRole, franchiseId?: string) => void;
 
   // Presets & Auction State
   rulePreset: RulePreset;
@@ -71,7 +77,7 @@ interface AuctionContextType {
   rtmState: RtmState | null;
   exerciseRtm: () => void;
   declineRtmInitial: () => void;
-  submitRtmRaise: (newAmount: number) => { success: boolean; message: string };
+  submitRtmRaise: (newAmount: number) => Promise<ActionResult>;
   acceptRtmFinal: () => void;
   declineRtmFinal: () => void;
   cancelRtm: () => void;
@@ -84,7 +90,7 @@ interface AuctionContextType {
   startAuction: () => void;
   pauseAuction: () => void;
   resumeAuction: () => void;
-  placeBid: (franchiseId?: string, customAmount?: number) => { success: boolean; message: string };
+  placeBid: (franchiseId?: string, customAmount?: number) => Promise<ActionResult>;
   skipCurrentPlayer: (franchiseId?: string) => void;
   outCurrentPlayer: (franchiseId?: string) => void;
   finalizePlayer: (forceSold?: boolean, winningBid?: Bid | null) => void;
@@ -104,16 +110,15 @@ interface AuctionContextType {
   retainPsl11SquadPlayer: (franchiseId: string, player: Psl11SquadPlayer) => void;
   toggleWatchlist: (franchiseId: string, playerId: string, maxBid?: number, notes?: string, priority?: 'High' | 'Medium' | 'Low') => void;
   savePlayingXI: (franchiseId: string, playerIds: string[], captainId?: string, viceCaptainId?: string) => void;
-  proposeTrade: (trade: Omit<TradeOffer, "id" | "createdAt" | "status">) => void;
+  proposeTrade: (trade: Omit<TradeOffer, "id" | "createdAt" | "status">) => Promise<boolean>;
   handleTradeAction: (tradeId: string, action: 'accept' | 'reject' | 'admin_approve' | 'cancel') => void;
-  updateSettings: (newSettings: Partial<AuctionSettings>) => void;
+  updateSettings: (newSettings: Partial<AuctionSettings>) => boolean;
   toggleBotBidding: () => void;
   botBiddingEnabled: boolean;
   isCloudConnected: boolean;
 
   // First-Come-First-Serve Team Selection & Owner Identity
   claimFranchise: (franchiseId: string, ownerName: string) => { success: boolean; message: string };
-  releaseFranchise: (franchiseId: string) => void;
 
   // Real-time Chat Channels
   messages: AuctionMessage[];
@@ -179,7 +184,7 @@ const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v3";
 const AuctionContext = createContext<AuctionContextType | undefined>(undefined);
 
 export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Each new tab starts in read-only mode until the user deliberately joins a team.
+  // Only an authenticated database profile can grant access in cloud mode.
   const [role, setRole] = useState<UserRole>("spectator");
   const [authenticatedFranchiseId, setAuthenticatedFranchiseId] = useState<string | null>(null);
 
@@ -237,16 +242,22 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     },
   ]);
 
-  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
-  const supabaseChannelRef = useRef<RealtimeChannel | null>(null);
-  const privateChannelRef = useRef<RealtimeChannel | null>(null);
-  const supabaseSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const privateStateLoadedRef = useRef(false);
-  const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const isHydratedRef = useRef<boolean>(false);
+  const [syncError, setSyncError] = useState("");
+  const [roomReady, setRoomReady] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [watchlistReady, setWatchlistReady] = useState(false);
+  const authVersion = useRef(0);
+  const signingIn = useRef(false);
+  const preview = useRef(false);
+  const revision = useRef(-1);
+  const dirty = useRef(false);
+  const saving = useRef(false);
+  const [saveCycle, setSaveCycle] = useState(0);
   const lastFinalizedIdxRef = useRef<number | null>(null);
+  const cloud = isSupabaseConfigured();
 
-  // Reusable state synchronization applier
   const applySyncedState = useCallback((syncData: Record<string, unknown>) => {
     if (syncData.franchises) setFranchises(syncData.franchises as Franchise[]);
     if (syncData.players) setPlayers(syncData.players as Player[]);
@@ -256,353 +267,256 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (syncData.franchiseStatuses) setFranchiseStatuses(syncData.franchiseStatuses as Record<string, "active" | "skipped" | "out">);
     if (typeof syncData.timer === "number") setTimer(syncData.timer);
     if (typeof syncData.timerExpiresAt === "number" || syncData.timerExpiresAt === null) {
-      setTimerExpiresAt(syncData.timerExpiresAt as number | null);
+      setTimerExpiresAt(syncData.timerExpiresAt);
     }
     if (typeof syncData.isTimerRunning === "boolean") setIsTimerRunning(syncData.isTimerRunning);
+    if (syncData.isTimerRunning) lastFinalizedIdxRef.current = null;
     if (syncData.settings) setSettings(syncData.settings as AuctionSettings);
     if (syncData.rulePreset) setRulePresetState(syncData.rulePreset as RulePreset);
-    if (syncData.watchlists) setWatchlists(syncData.watchlists as WatchlistItem[]);
     if (syncData.tradeOffers) setTradeOffers(syncData.tradeOffers as TradeOffer[]);
     if (syncData.eventLogs) setEventLogs(syncData.eventLogs as AuctionEventLog[]);
     if ("rtmState" in syncData) setRtmState(syncData.rtmState as RtmState | null);
-    if (syncData.messages) {
-      const publicMessages = syncData.messages as AuctionMessage[];
-      setMessages((current) => [...current.filter((message) => message.channel === "owners"), ...publicMessages]);
+    if (Array.isArray(syncData.messages)) {
+      const publicMessages = (syncData.messages as AuctionMessage[]).filter(m => m.channel === "spectators");
+      setMessages(current => [...current.filter(m => m.channel === "owners"), ...publicMessages]);
     }
-    if (syncData.adminUser) setAdminUser(syncData.adminUser as AdminUser);
   }, []);
 
-  // Broadcast function to local tabs AND global Supabase Realtime channel
-  const broadcastSync = useCallback((data: Record<string, unknown>) => {
-    // 1. Cross-tab on local machine
-    if (broadcastChannelRef.current) {
-      try {
-        broadcastChannelRef.current.postMessage({
-          type: "STATE_SYNC",
-          payload: data,
-        });
-      } catch {}
+  const applyRoom = useCallback((row: RoomRow, force = false) => {
+    if (!row || !row.state || !Number.isSafeInteger(Number(row.revision))) {
+      setSyncError("Room sync failed. Check the database migration.");
+      return;
     }
+    if (row.revision < revision.current || (!force && Number(row.revision) === revision.current)) return;
+    // If a second admin action was made in flight, keep it until the first
+    // acknowledgement advances our revision. A concurrent team action wins.
+    if (!force && saving.current && dirty.current && Number(row.revision) === revision.current + 1) return;
+    revision.current = Number(row.revision);
+    dirty.current = false;
+    applySyncedState(row.state);
+    setRoomReady(true);
+  }, [applySyncedState]);
 
-    // Cross-device sync uses database changes, never user-supplied public
-    // Realtime broadcasts that could forge state updates.
+  const refreshRoom = useCallback(async (force = false) => {
+    const client = getSupabase();
+    if (!client) return;
+    const { data, error } = await client.from("psl_auction_rooms").select("state,revision")
+      .eq("room_id", DEFAULT_ROOM_ID).maybeSingle();
+    if (error) {
+      setSyncError("Room unavailable. Check your connection and Supabase setup.");
+      return;
+    }
+    applyRoom(data || { revision: 0, state: {} }, force);
+  }, [applyRoom]);
+
+  // Only explicit actions publish state. Realtime updates and clock ticks never write back.
+  const markChanged = useCallback(() => {
+    dirty.current = true;
   }, []);
 
-  // Save shared state to LocalStorage and debounced Supabase Cloud DB
-  const persistState = useCallback(() => {
-    if (typeof window !== "undefined" && isHydratedRef.current) {
-      const stateToSave = {
-        franchises,
-        players,
-        auctionStatus,
-        currentPlayerIndex,
-        currentBids,
-        franchiseStatuses,
-        settings,
-        rulePreset,
-        watchlists,
-        tradeOffers,
-        eventLogs,
-        rtmState,
-        timer,
-        timerExpiresAt,
-        isTimerRunning,
-        messages,
-        adminUser,
-      };
-      try {
-        const localState = isSupabaseConfigured()
-          ? { ...stateToSave, watchlists: [], messages: messages.filter((message) => message.channel === "spectators") }
-          : stateToSave;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
-      } catch {}
-
-      // Supabase cloud persistence (debounced by 800ms to prevent flooding)
-      if (isSupabaseConfigured() && role !== "spectator") {
-        if (supabaseSaveTimeoutRef.current) {
-          clearTimeout(supabaseSaveTimeoutRef.current);
-        }
-        const publicState = {
-          ...stateToSave,
-          watchlists: [],
-          messages: messages.filter((message) => message.channel === "spectators"),
-        };
-        supabaseSaveTimeoutRef.current = setTimeout(() => {
-          void saveRemoteAuctionState(publicState);
-          if (role === "team_owner" && privateStateLoadedRef.current && authenticatedFranchiseId) {
-            const client = getSupabase();
-            if (client) {
-              const ownWatchlist = watchlists.filter((item) => item.franchiseId === authenticatedFranchiseId);
-              void client.rpc("psl_save_my_watchlist", { p_watchlist: ownWatchlist });
-            }
-          }
-        }, 800);
+  useEffect(() => {
+    if (!roomReady || !authReady) return;
+    if (!dirty.current && revision.current !== 0) return;
+    const state = {
+      franchises, players, auctionStatus, currentPlayerIndex, currentBids, franchiseStatuses,
+      settings, rulePreset, tradeOffers, eventLogs, rtmState, timer, timerExpiresAt, isTimerRunning,
+      messages: messages.filter(m => m.channel === "spectators"),
+    };
+    if (!cloud) {
+      if (dirty.current) {
+        dirty.current = false;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
       }
+      return;
     }
-  }, [
-    franchises,
-    players,
-    auctionStatus,
-    currentPlayerIndex,
-    currentBids,
-    franchiseStatuses,
-    settings,
-    rulePreset,
-    watchlists,
-    tradeOffers,
-    eventLogs,
-    rtmState,
-    timer,
-    timerExpiresAt,
-    isTimerRunning,
-    messages,
-    adminUser,
-    role,
-    authenticatedFranchiseId,
-    watchlists,
-  ]);
-
-  useEffect(() => {
-    persistState();
-  }, [persistState]);
-
-  // Load state from LocalStorage and SessionStorage on mount
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      // Secure cloud mode trusts only Supabase Auth + a database role record.
-      if (!isSupabaseConfigured()) {
-        try {
-          const sessionAuth = sessionStorage.getItem(AUTH_SESSION_KEY);
-          if (sessionAuth) {
-            const parsedAuth = JSON.parse(sessionAuth);
-            if (parsedAuth.role) setRole(parsedAuth.role);
-            if (parsedAuth.authenticatedFranchiseId !== undefined) {
-              setAuthenticatedFranchiseId(parsedAuth.authenticatedFranchiseId);
-            }
-          } else {
-            setRole("spectator");
-            setAuthenticatedFranchiseId(null);
-          }
-        } catch {}
+    if (role !== "admin" || revision.current < 0 || saving.current) return;
+    const client = getSupabase();
+    if (!client) return;
+    dirty.current = false;
+    saving.current = true;
+    const version = authVersion.current;
+    const expectedRevision = revision.current;
+    void client.rpc("psl_save_auction_state", {
+      p_room_id: DEFAULT_ROOM_ID, p_revision: expectedRevision, p_state: state,
+    }).then(async ({ data, error }) => {
+      saving.current = false;
+      if (version !== authVersion.current) return;
+      if (error || !data) {
+        setAnnouncementOverlay(null);
+        setSyncError(error?.message || "Room changes were not saved.");
+        dirty.current = false;
+        if (revision.current === 0) setRoomReady(false);
+        else await refreshRoom(true);
+        return;
+      }
+      const saved = Array.isArray(data) ? data[0] : data;
+      if (dirty.current && Number(saved?.revision) === expectedRevision + 1 && revision.current <= Number(saved.revision)) {
+        revision.current = Number(saved.revision);
+        setSaveCycle(cycle => cycle + 1);
       } else {
-        setRole("spectator");
-        setAuthenticatedFranchiseId(null);
+        applyRoom(saved, true);
       }
+    });
+  }, [saveCycle, roomReady, authReady, role, cloud, franchises, players, auctionStatus, currentPlayerIndex,
+    currentBids, franchiseStatuses, settings, rulePreset, tradeOffers, eventLogs, rtmState,
+    timer, timerExpiresAt, isTimerRunning, messages, applyRoom, refreshRoom]);
 
-      // 2. Load shared room state from LocalStorage
-      const saved = localStorage.getItem(STORAGE_KEY);
-          if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (isSupabaseConfigured()) {
-            parsed.watchlists = [];
-            parsed.messages = (parsed.messages || []).filter((message: AuctionMessage) => message.channel === "spectators");
-          }
-          if (parsed.franchises) setFranchises(parsed.franchises);
-          if (parsed.players) setPlayers(parsed.players);
-          if (parsed.auctionStatus) setAuctionStatus(parsed.auctionStatus);
-          if (typeof parsed.currentPlayerIndex === "number") setCurrentPlayerIndex(parsed.currentPlayerIndex);
-          if (parsed.currentBids) setCurrentBids(parsed.currentBids);
-          if (parsed.franchiseStatuses) setFranchiseStatuses(parsed.franchiseStatuses);
-          if (parsed.settings) setSettings(parsed.settings);
-          if (parsed.rulePreset) setRulePresetState(parsed.rulePreset);
-          if (parsed.watchlists) setWatchlists(parsed.watchlists);
-          if (parsed.tradeOffers) setTradeOffers(parsed.tradeOffers);
-          if (parsed.eventLogs) setEventLogs(parsed.eventLogs);
-          if (typeof parsed.timer === "number") setTimer(parsed.timer);
-          if (typeof parsed.timerExpiresAt === "number" || parsed.timerExpiresAt === null) {
-            setTimerExpiresAt(parsed.timerExpiresAt);
-          }
-          if (typeof parsed.isTimerRunning === "boolean") setIsTimerRunning(parsed.isTimerRunning);
-          if (parsed.rtmState !== undefined) setRtmState(parsed.rtmState);
-        } catch {}
-      }
-      isHydratedRef.current = true;
-
-      // 3. Check URL query parameters for instant franchise link join or spectator mode
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const requestedRole = urlParams.get("role");
-        // URLs can request public spectator mode, but cannot grant owner or
-        // auctioneer privileges. Those roles require the in-app join/login flow.
-        if (requestedRole === "spectator") {
-          setRole("spectator");
-          setAuthenticatedFranchiseId(null);
-          sessionStorage.setItem(
-            AUTH_SESSION_KEY,
-            JSON.stringify({ role: "spectator", authenticatedFranchiseId: null })
-          );
-        }
-      } catch {}
-
-      // 4. Initialize cross-tab BroadcastChannel
-      try {
-        if (!isSupabaseConfigured()) {
-          const bc = new BroadcastChannel("psl_auction_sync_channel_v2");
-          broadcastChannelRef.current = bc;
-          bc.onmessage = (event) => {
-            if (event.data?.type === "STATE_SYNC") {
-              const syncData = event.data.payload;
-              if (syncData) applySyncedState(syncData);
-            } else if (event.data?.type === "REQUEST_SYNC") {
-              try {
-                const currentSaved = localStorage.getItem(STORAGE_KEY);
-                if (currentSaved) bc.postMessage({ type: "STATE_SYNC", payload: JSON.parse(currentSaved) });
-              } catch {}
-            }
-          };
-          bc.postMessage({ type: "REQUEST_SYNC" });
-        }
-      } catch {}
-
-      // 5. Cross-window/cross-tab Storage Event Listener
-      const handleStorageEvent = (event: StorageEvent) => {
-        if (isSupabaseConfigured()) return;
-        if (event.key === STORAGE_KEY && event.newValue) {
-          try {
-            const parsed = JSON.parse(event.newValue);
-            if (parsed) applySyncedState(parsed);
-          } catch {}
-        }
-      };
-
-      if (!isSupabaseConfigured()) window.addEventListener("storage", handleStorageEvent);
-
-      // 6. Initialize Supabase Cloud Realtime Channel (Global Multi-Device Synchronization)
-      let authSubscription: { unsubscribe: () => void } | null = null;
-      if (isSupabaseConfigured()) {
-        const client = getSupabase();
-        if (client) {
-          const toOwnerMessage = (row: any): AuctionMessage => ({
-            id: String(row.id),
-            senderId: String(row.sender_id),
-            senderName: String(row.sender_name),
-            senderRole: row.sender_role,
-            franchiseId: row.franchise_id || undefined,
-            franchiseName: franchises.find((team) => team.id === row.franchise_id)?.name,
-            channel: "owners",
-            text: String(row.message),
-            timestamp: new Date(row.created_at).getTime(),
-          });
-          const restoreRole = async (userId: string | null) => {
-            if (!userId) {
-              setRole("spectator");
-              setAuthenticatedFranchiseId(null);
-              setWatchlists([]);
-              setMessages((current) => current.filter((message) => message.channel === "spectators"));
-              privateStateLoadedRef.current = false;
-              if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
-              return;
-            }
-            const { data: profile } = await client.from("psl_user_roles")
-              .select("role, franchise_id, display_name")
-              .eq("user_id", userId)
-              .maybeSingle();
-            if (!profile || !["admin", "team_owner"].includes(profile.role)) {
-              setRole("spectator");
-              setAuthenticatedFranchiseId(null);
-              setWatchlists([]);
-              setMessages((current) => current.filter((message) => message.channel === "spectators"));
-              privateStateLoadedRef.current = false;
-              if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
-              return;
-            }
-            setRole(profile.role);
-            setAuthenticatedFranchiseId(profile.role === "team_owner" ? profile.franchise_id : null);
-            privateStateLoadedRef.current = profile.role !== "team_owner";
-            if (profile.role === "team_owner" && profile.franchise_id) {
-              setFranchises((current) => current.map((team) => team.id === profile.franchise_id
-                ? { ...team, isClaimed: true, ownerName: profile.display_name || team.ownerName }
-                : team));
-              const { data: privateData } = await client.from("psl_private_team_state")
-                .select("watchlists").eq("franchise_id", profile.franchise_id).maybeSingle();
-              setWatchlists((privateData?.watchlists as WatchlistItem[] | undefined) || []);
-              privateStateLoadedRef.current = true;
-            }
-            const { data: privateMessages } = await client.from("psl_auction_owner_messages")
-              .select("*").order("created_at", { ascending: true });
-            const mappedMessages = (privateMessages || []).map(toOwnerMessage);
-            setMessages((current) => [...current.filter((message) => message.channel === "spectators"), ...mappedMessages]);
-
-            if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
-            const privateChannel = client.channel(`psl_private_room_${profile.role === "team_owner" ? profile.franchise_id : "auctioneer"}`)
-              .on("postgres_changes", { event: "*", schema: "public", table: "psl_auction_owner_messages" }, (payload) => {
-                if (payload.eventType === "INSERT" && payload.new) {
-                  const added = toOwnerMessage(payload.new);
-                  setMessages((current) => current.some((message) => message.id === added.id) ? current : [...current, added]);
-                } else if (payload.eventType === "DELETE" && payload.old) {
-                  setMessages((current) => current.filter((message) => message.id !== String(payload.old.id)));
-                }
-              });
-            if (profile.role === "team_owner" && profile.franchise_id) {
-              privateChannel.on("postgres_changes", {
-                event: "*", schema: "public", table: "psl_private_team_state", filter: `franchise_id=eq.${profile.franchise_id}`,
-              }, (payload) => {
-                if (payload.new) setWatchlists((payload.new as { watchlists?: WatchlistItem[] }).watchlists || []);
-              });
-            }
-            privateChannel.subscribe();
-            privateChannelRef.current = privateChannel;
-          };
-          client.auth.getSession().then(({ data }) => restoreRole(data.session?.user.id || null));
-          const { data: authChange } = client.auth.onAuthStateChange((_event, session) => {
-            window.setTimeout(() => restoreRole(session?.user.id || null), 0);
-          });
-          authSubscription = authChange.subscription;
-
-          // Fetch existing remote auction room state from database
-          fetchRemoteAuctionState().then((remoteState) => {
-            if (remoteState) {
-              applySyncedState(remoteState);
-            }
-          });
-
-          // Join realtime channel
-          const channel = client.channel("psl_live_auction_channel", {
-            config: { broadcast: { self: false } },
-          });
-
-          channel
-            .on(
-              "postgres_changes",
-              {
-                event: "*",
-                schema: "public",
-                table: "psl_auction_rooms",
-                filter: `room_id=eq.${DEFAULT_ROOM_ID}`,
-              },
-              (payload) => {
-                if (payload.new && (payload.new as { state?: Record<string, unknown> }).state) {
-                  applySyncedState((payload.new as { state: Record<string, unknown> }).state);
-                }
-              }
-            )
-            .subscribe((status) => {
-              if (status === "SUBSCRIBED") {
-                setIsCloudConnected(true);
-              }
-            });
-
-          supabaseChannelRef.current = channel;
-        }
-      }
-
-      return () => {
-        window.removeEventListener("storage", handleStorageEvent);
-        if (broadcastChannelRef.current) {
-          broadcastChannelRef.current.close();
-        }
-        if (supabaseChannelRef.current) {
-          supabaseChannelRef.current.unsubscribe();
-        }
-        if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
-        if (supabaseSaveTimeoutRef.current) {
-          clearTimeout(supabaseSaveTimeoutRef.current);
-        }
-        authSubscription?.unsubscribe();
-      };
-    }
+  const clearIdentity = useCallback(() => {
+    authVersion.current++;
+    dirty.current = false;
+    setRole("spectator");
+    setAuthenticatedFranchiseId(null);
+    setAccountId("");
+    setAccountEmail("");
+    setAdminUser(null);
+    setWatchlistReady(false);
+    setAnnouncementOverlay(null);
+    setWatchlists([]);
+    setMessages(current => current.filter(m => m.channel === "spectators"));
   }, []);
+
+  const restoreRole = useCallback(async (user: User | null, expected?: "admin" | "team_owner") => {
+    const client = getSupabase();
+    clearIdentity();
+    const version = authVersion.current;
+    if (!client || !user) {
+      setAuthReady(true);
+      return { success: false, message: "Sign in to continue." };
+    }
+    const { data: profile, error } = await client.from("psl_user_roles")
+      .select("role, franchise_id, display_name").eq("user_id", user.id).maybeSingle();
+    if (version !== authVersion.current) return { success: false, message: "Session changed." };
+    setAuthReady(true);
+    if (error || (expected && expected !== profile?.role && (profile || expected === "admin"))) {
+      await client.auth.signOut({ scope: "local" });
+      return { success: false, message: error?.message || "This account is not assigned to that role." };
+    }
+    setAccountId(user.id);
+    setAccountEmail(user.email || "");
+    if (profile?.role === "admin") {
+      setAdminUser({ id: user.id, email: user.email || "", name: profile.display_name || "Auctioneer", createdAt: Date.parse(user.created_at) });
+      setRole("admin");
+    } else if (profile?.role === "team_owner" && INITIAL_FRANCHISES.some(f => f.id === profile.franchise_id)) {
+      setAuthenticatedFranchiseId(profile.franchise_id);
+      setRole("team_owner");
+    } else {
+      return { success: false, message: "Account signed in. Select your team and enter its invitation." };
+    }
+    return { success: true, message: "Signed in." };
+  }, [clearIdentity]);
+
+  useEffect(() => {
+    if (!cloud) {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) applySyncedState(JSON.parse(saved));
+        const demoTeam = sessionStorage.getItem(AUTH_SESSION_KEY);
+        if (new URLSearchParams(location.search).get("role") === "spectator") {
+          sessionStorage.removeItem(AUTH_SESSION_KEY);
+        } else if (demoTeam && INITIAL_FRANCHISES.some(f => f.id === demoTeam)) {
+          setRole("team_owner");
+          setAuthenticatedFranchiseId(demoTeam);
+        }
+      } catch {}
+      setRoomReady(true);
+      setAuthReady(true);
+      const receive = (event: StorageEvent) => {
+        if (event.key === STORAGE_KEY && event.newValue) applySyncedState(JSON.parse(event.newValue));
+      };
+      window.addEventListener("storage", receive);
+      return () => window.removeEventListener("storage", receive);
+    }
+
+    const client = getSupabase();
+    if (!client) {
+      setSyncError("Check the Supabase connection settings.");
+      return;
+    }
+    let active = true;
+    preview.current = new URLSearchParams(location.search).get("role") === "spectator";
+    const { data: auth } = client.auth.onAuthStateChange((event, session) => {
+      if (preview.current) { setAuthReady(true); return; }
+      if (signingIn.current && event !== "SIGNED_OUT") return;
+      const version = authVersion.current;
+      window.setTimeout(() => {
+        if (active && version === authVersion.current && !signingIn.current) void restoreRole(session?.user || null);
+      }, 0);
+    });
+    void refreshRoom();
+    const channel = client.channel("psl_live_auction_channel")
+      .on("postgres_changes", { event: "*", schema: "public", table: "psl_auction_rooms", filter: `room_id=eq.${DEFAULT_ROOM_ID}` },
+        payload => {
+          const row = payload.new as RoomRow;
+          if (row.state) applyRoom(row);
+          else void refreshRoom(true);
+        })
+      .subscribe(status => {
+        setIsCloudConnected(status === "SUBSCRIBED");
+        if (status === "SUBSCRIBED") void refreshRoom();
+      });
+    return () => {
+      active = false;
+      auth.subscription.unsubscribe();
+      void client.removeChannel(channel);
+    };
+  }, [cloud, restoreRole, applySyncedState, applyRoom, refreshRoom]);
+
+  // Keep the clock and the current bid consistent if Realtime disconnects.
+  useEffect(() => {
+    if (!cloud || isCloudConnected) return;
+    const poll = setInterval(() => { void refreshRoom(); }, 5000);
+    return () => clearInterval(poll);
+  }, [cloud, isCloudConnected, refreshRoom]);
+
+  // Private state has a separate lifecycle and never enters the room snapshot.
+  useEffect(() => {
+    const client = getSupabase();
+    if (!client || !accountId || role === "spectator") return;
+    const version = authVersion.current;
+    let active = true;
+    const current = () => active && version === authVersion.current;
+    const loadChat = async () => {
+      const { data, error } = await client.from("psl_auction_owner_messages").select("*")
+        .order("created_at", { ascending: false }).limit(200);
+      if (!current()) return;
+      if (error) return setSyncError(error.message);
+      setMessages(previous => [...previous.filter(m => m.channel === "spectators"), ...data.reverse().map(ownerMessage)]);
+    };
+    const loadList = async () => {
+      if (!authenticatedFranchiseId) return;
+      const { data, error } = await client.from("psl_private_team_state").select("watchlists")
+        .eq("franchise_id", authenticatedFranchiseId).maybeSingle();
+      if (!current()) return;
+      if (error) return setSyncError(error.message);
+      setWatchlists(data?.watchlists || []);
+      setWatchlistReady(true);
+    };
+    const channel = client.channel("psl_private_" + accountId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "psl_auction_owner_messages" }, loadChat);
+    if (authenticatedFranchiseId) channel.on("postgres_changes", {
+      event: "*", schema: "public", table: "psl_private_team_state", filter: "franchise_id=eq." + authenticatedFranchiseId,
+    }, loadList);
+    channel.subscribe(status => {
+      if (status === "SUBSCRIBED") { void loadChat(); void loadList(); }
+    });
+    void loadChat();
+    void loadList();
+    return () => { active = false; void client.removeChannel(channel); };
+  }, [role, authenticatedFranchiseId, accountId]);
+
+  const teamAction = async (action: string, payload: Record<string, unknown>) => {
+    const client = getSupabase();
+    if (!client || role === "spectator") return { success: false, message: "Sign in first." };
+    const { data, error } = await client.rpc("psl_team_action", { p_action: action, p_data: payload });
+    if (error || !data) {
+      const message = error?.message || "Action failed. Please retry.";
+      setSyncError(message);
+      void refreshRoom();
+      return { success: false, message };
+    }
+    applyRoom(Array.isArray(data) ? data[0] : data);
+    return { success: true, message: "Saved." };
+  };
 
   // Derived current player, highest bid, and active franchise
   const currentPlayer = players[currentPlayerIndex] || null;
@@ -614,60 +528,27 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const loginWithAccount = async (email: string, password: string, expectedRole: "admin" | "team_owner") => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Secure accounts require Supabase to be configured." };
-    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
-    if (error || !data.user) return { success: false, message: error?.message || "Sign-in failed." };
-    const { data: profile, error: profileError } = await client
-      .from("psl_user_roles")
-      .select("role, franchise_id, display_name")
-      .eq("user_id", data.user.id)
-      .maybeSingle();
-    if (profileError || !profile) {
-      if (expectedRole === "team_owner") {
-        setRole("spectator");
-        setAuthenticatedFranchiseId(null);
-        return { success: false, message: "Account signed in. Use the one-time franchise invitation to finish owner setup." };
-      }
-      const { error: activationError } = await client.rpc("psl_activate_confirmed_auctioneer", {
-        p_display_name: String(data.user.user_metadata?.display_name || "Auctioneer"),
-      });
-      if (!activationError) {
-        setRole("admin");
-        setAuthenticatedFranchiseId(null);
-        setAdminUser({
-          id: data.user.id,
-          email: data.user.email || email.trim(),
-          name: String(data.user.user_metadata?.display_name || "Auctioneer"),
-          createdAt: Date.now(),
-        });
-        return { success: true, message: "Auctioneer access activated. Welcome to the control room." };
-      }
-      await client.auth.signOut();
-      return { success: false, message: activationError.message || "Confirm your email, then sign in again to activate Auctioneer access." };
+    preview.current = false;
+    signingIn.current = true;
+    try {
+      const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+      if (error || !data.user) return { success: false, message: error?.message || "Sign-in failed." };
+      return await restoreRole(data.user, expectedRole);
+    } finally {
+      signingIn.current = false;
     }
-    if (profile.role !== expectedRole) {
-      await client.auth.signOut();
-      return { success: false, message: "This account is not assigned to that role. Ask the auctioneer to check your access." };
-    }
-    setRole(profile.role);
-    const franchiseId = profile.role === "team_owner" ? profile.franchise_id : null;
-    setAuthenticatedFranchiseId(franchiseId);
-    if (franchiseId) {
-      setFranchises((current) => current.map((team) => team.id === franchiseId
-        ? { ...team, isClaimed: true, ownerName: profile.display_name || team.ownerName }
-        : team));
-    }
-    return { success: true, message: profile.role === "admin" ? "Auctioneer signed in." : `Signed in for ${franchiseId?.toUpperCase()}.` };
   };
 
   const registerTeamOwner = async (email: string, password: string, name: string, inviteCode: string, expectedFranchiseId: string) => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Secure team registration requires Supabase to be configured." };
-    if (password.length < 10) return { success: false, message: "Use a password with at least 10 characters." };
     const { data: sessionData } = await client.auth.getSession();
     if (sessionData.session && sessionData.session.user.email?.toLowerCase() !== email.trim().toLowerCase()) {
       return { success: false, message: "Sign in with the same email address used for this owner account." };
     }
+    if (role !== "spectator") return { success: false, message: "Sign out before joining another team." };
     if (!sessionData.session) {
+      if (password.length < 10) return { success: false, message: "Use at least 10 characters." };
       const { data, error } = await client.auth.signUp({
         email: email.trim(),
         password,
@@ -684,20 +565,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (claimError || !franchiseId) {
       return { success: false, message: claimError?.message || "This invitation could not be claimed." };
     }
-    setRole("team_owner");
-    setAuthenticatedFranchiseId(franchiseId);
-    privateStateLoadedRef.current = true;
-    setWatchlists([]);
-    setFranchises((current) => current.map((team) => team.id === franchiseId
-      ? { ...team, isClaimed: true, ownerName: name.trim() }
-      : team));
-    await client.auth.refreshSession();
-    return { success: true, message: `Your account is now linked to ${franchiseId.toUpperCase()}.` };
+    const { data: { session } } = await client.auth.getSession();
+    await refreshRoom();
+    return restoreRole(session?.user || null, "team_owner");
   };
 
   const issueFranchiseInvite = async (franchiseId: string) => {
     const client = getSupabase();
-    if (!client) return { success: false, message: "Configure Supabase to issue secure invitations." };
+    if (!client || role !== "admin") return { success: false, message: "Auctioneer access required." };
     const { data, error } = await client.rpc("psl_issue_franchise_invite", {
       p_franchise_id: franchiseId,
       p_hours: 72,
@@ -722,33 +597,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setEventLogs((prev) => [newLog, ...prev.slice(0, 199)]);
   };
 
-  // --- Authentication Handlers (Isolated to current tab session) ---
-  const loginAsAdmin = (_password: string) => {
-    return { success: false, message: "Auctioneer access requires a provisioned Supabase account. Configure Supabase to enable it." };
-  };
-
-  const signupAdmin = async (email: string, password: string, name: string) => {
-    const client = getSupabase();
-    if (!client) return { success: false, message: "Configure Supabase before creating an auctioneer account." };
-    if (password.length < 10) return { success: false, message: "Use a password with at least 10 characters." };
-    if (name.trim().length < 2) return { success: false, message: "Enter your name." };
-
-    const { data, error } = await client.auth.signUp({
-      email: email.trim(),
-      password,
-      options: { data: { display_name: name.trim(), account_type: "auctioneer" } },
-    });
-    if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
-    if (data.session) await client.auth.signOut();
-
-    return {
-      success: true,
-      message: data.session
-        ? "Account created. This Supabase project currently skips email confirmation; enable email confirmations to require a verification link."
-        : "Confirmation email sent. Confirm your email, then sign in to the Auctioneer Room.",
-    };
-  };
-
   const sendPasswordReset = async (email: string) => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Password recovery requires Supabase to be configured." };
@@ -760,7 +608,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
-    if (isSupabaseConfigured()) {
+    if (cloud || role !== "spectator" || !ownerName.trim()) {
       return { success: false, message: "Use a one-time franchise invitation to create a secure owner account." };
     }
     const f = franchises.find((t) => t.id === franchiseId);
@@ -786,55 +634,30 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     if (typeof window !== "undefined") {
       try {
-        sessionStorage.setItem(
-          AUTH_SESSION_KEY,
-          JSON.stringify({ role: "team_owner", authenticatedFranchiseId: franchiseId, ownerName })
-        );
+        sessionStorage.setItem(AUTH_SESSION_KEY, franchiseId);
       } catch {}
     }
 
-    broadcastSync({ franchises: updatedFranchises });
+    markChanged();
     addLog("admin", `${ownerName} claimed ownership of ${f.name}.`);
     return { success: true, message: `Successfully claimed ${f.name} as ${ownerName}!` };
   };
 
-  const releaseFranchise = (franchiseId: string) => {
-    const updatedFranchises = franchises.map((team) =>
-      team.id === franchiseId
-        ? { ...team, isClaimed: false, ownerName: "" }
-        : team
-    );
-    setFranchises(updatedFranchises);
-    broadcastSync({ franchises: updatedFranchises });
-  };
-
   const sendMessage = (channel: "owners" | "spectators", text: string) => {
-    if (!text.trim()) return;
-    if (isSupabaseConfigured() && role === "spectator") return;
-    // Spectators can only post to the public stream, even if a stale UI state
-    // or a direct caller asks for the owners channel.
-    const allowedChannel = role === "spectator" ? "spectators" : channel;
-    const currentTeam = franchises.find((f) => f.id === authenticatedFranchiseId);
-    if (isSupabaseConfigured() && allowedChannel === "owners") {
-      if (role !== "admin" && role !== "team_owner") return;
-      const client = getSupabase();
-      if (!client) return;
-      void client.rpc("psl_post_owner_message", { p_message: text.trim() }).then(({ data, error }) => {
-        if (error || !data) return;
-        const row = data as { id: string; sender_id: string; sender_role: "admin" | "team_owner"; franchise_id: string | null; sender_name: string; message: string; created_at: string };
-        const added: AuctionMessage = {
-          id: row.id,
-          senderId: row.sender_id,
-          senderName: row.sender_name,
-          senderRole: row.sender_role,
-          franchiseId: row.franchise_id || undefined,
-          franchiseName: franchises.find((team) => team.id === row.franchise_id)?.name,
-          channel: "owners",
-          text: row.message,
-          timestamp: new Date(row.created_at).getTime(),
-        };
-        setMessages((current) => current.some((message) => message.id === added.id) ? current : [...current, added]);
+    if (!text.trim() || text.trim().length > 500 || role === "spectator") return;
+    const currentTeam = activeFranchise;
+    if (cloud && channel === "owners") {
+      const version = authVersion.current;
+      void getSupabase()?.rpc("psl_post_owner_message", { p_message: text.trim() }).then(({ data, error }) => {
+        if (version !== authVersion.current) return;
+        if (error || !data) return setSyncError(error?.message || "Message was not sent.");
+        const added = ownerMessage(Array.isArray(data) ? data[0] : data);
+        setMessages(current => current.some(m => m.id === added.id) ? current : [...current, added]);
       });
+      return;
+    }
+    if (cloud && role === "team_owner") {
+      void teamAction("message", { franchiseId: authenticatedFranchiseId, text });
       return;
     }
     const newMsg: AuctionMessage = {
@@ -844,34 +667,31 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       senderRole: role,
       franchiseId: currentTeam?.id,
       franchiseName: currentTeam?.name,
-      channel: allowedChannel,
+      channel,
       text: text.trim(),
       timestamp: Date.now(),
     };
     const updatedMessages = [...messages, newMsg];
     setMessages(updatedMessages);
-    broadcastSync({ messages: updatedMessages });
+    markChanged();
   };
 
   const deleteMessage = (messageId: string) => {
-    if (isSupabaseConfigured()) {
-      if (role !== "admin") return;
-      const target = messages.find((message) => message.id === messageId);
-      const client = getSupabase();
-      if (target?.channel === "owners") {
-        if (client) void client.rpc("psl_delete_owner_message", { p_message_id: messageId });
-      } else {
-        const updatedMessages = messages.filter((message) => message.id !== messageId);
-        setMessages(updatedMessages);
-      }
+    if (role !== "admin") return;
+    if (cloud && messages.find(m => m.id === messageId)?.channel === "owners") {
+      void getSupabase()?.rpc("psl_delete_owner_message", { p_message_id: messageId }).then(({ error }) => {
+        if (error) setSyncError(error.message);
+        else setMessages(current => current.filter(m => m.id !== messageId));
+      });
       return;
     }
     const updatedMessages = messages.filter((m) => m.id !== messageId);
     setMessages(updatedMessages);
-    broadcastSync({ messages: updatedMessages });
+    markChanged();
   };
 
   const addNewPlayerDuringAuction = (newPlayerData: Partial<Player>) => {
+    if (role !== "admin") return;
     const id = `p-live-${Date.now()}`;
     const newPlayer: Player = {
       id,
@@ -903,55 +723,19 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const updatedPlayers = [...players, newPlayer];
     setPlayers(updatedPlayers);
-    broadcastSync({ players: updatedPlayers });
+    markChanged();
     addLog("admin", `Admin added new player to auction pool: ${newPlayer.name} (${newPlayer.category})`);
   };
 
-  const loginAsTeamOwner = (_passkey: string, _roomCode?: string) => {
-    return { success: false, message: "Use the owner email and password created with your one-time franchise invitation." };
-  };
-
   const logoutToSpectator = () => {
-    if (isSupabaseConfigured()) void getSupabase()?.auth.signOut();
-    setRole("spectator");
-    setAuthenticatedFranchiseId(null);
-    setWatchlists([]);
-    setMessages((current) => current.filter((message) => message.channel === "spectators"));
-    privateStateLoadedRef.current = false;
-    if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.setItem(
-          AUTH_SESSION_KEY,
-          JSON.stringify({ role: "spectator", authenticatedFranchiseId: null })
-        );
-      } catch {}
-    }
-  };
-
-  const switchRoleDirectly = (newRole: UserRole, franchiseId?: string) => {
-    if (isSupabaseConfigured() && newRole !== "spectator") return;
-    if (isSupabaseConfigured() && newRole === "spectator") {
-      logoutToSpectator();
-      return;
-    }
-    setRole(newRole);
-    const targetFranchiseId = newRole === "team_owner" ? (franchiseId || "iu") : null;
-    setAuthenticatedFranchiseId(targetFranchiseId);
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.setItem(
-          AUTH_SESSION_KEY,
-          JSON.stringify({ role: newRole, authenticatedFranchiseId: targetFranchiseId })
-        );
-      } catch {}
-    }
-    const team = franchises.find((f) => f.id === targetFranchiseId);
-    addLog("admin", `Session switched role to ${newRole}${team ? ` (${team.name})` : ""}`);
+    clearIdentity();
+    if (cloud && !preview.current) void getSupabase()?.auth.signOut({ scope: "local" });
+    if (!cloud) sessionStorage.removeItem(AUTH_SESSION_KEY);
   };
 
   // Rule Preset Selector
   const setRulePreset = (preset: RulePreset) => {
+    if (role !== "admin") return;
     setRulePresetState(preset);
     let updatedSettings = { ...settings };
     if (preset === "PSL11") {
@@ -987,11 +771,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addLog("admin", "Rule Preset changed to: PRESET B - PSL 12 Announced Framework.");
     }
     setSettings(updatedSettings);
-    broadcastSync({ settings: updatedSettings, rulePreset: preset });
+    markChanged();
   };
 
   // Navigate to Next Player
   const goToNextPlayer = useCallback(() => {
+    if (role !== "admin") return;
     setAnnouncementOverlay(null);
     setCurrentBids([]);
     setFranchiseStatuses({});
@@ -1016,33 +801,21 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           `Next player: ${players[nextIdx].name}, category ${players[nextIdx].category}, base price ${(players[nextIdx].basePrice / 10000000).toFixed(2)} Crore.`
         );
       }
-      broadcastSync({
-        currentPlayerIndex: nextIdx,
-        currentBids: [],
-        franchiseStatuses: {},
-        timer: duration,
-        timerExpiresAt: expiresAt,
-        isTimerRunning: isLive,
-        rtmState: null,
-      });
+      markChanged();
     } else {
       setAuctionStatus("Completed");
       setIsTimerRunning(false);
       setTimerExpiresAt(null);
       soundEngine.speakAnnouncement("The PSL Mock Auction has successfully concluded!");
       addLog("admin", "Auction completed. All players processed.");
-      broadcastSync({
-        auctionStatus: "Completed",
-        isTimerRunning: false,
-        timerExpiresAt: null,
-        rtmState: null,
-      });
+      markChanged();
     }
-  }, [currentPlayerIndex, players, auctionStatus, settings.defaultTimerSeconds, broadcastSync]);
+  }, [role, currentPlayerIndex, players, auctionStatus, settings.defaultTimerSeconds, markChanged]);
 
   // Complete a confirmed sale (direct or via RTM)
   const completePlayerSale = useCallback(
     (playerToSell: Player, soldToFranchiseId: string, soldPrice: number, isRtmSale: boolean = false) => {
+      if (role !== "admin" || playerToSell.status !== "upcoming") return;
       const winningTeam = franchises.find((f) => f.id === soldToFranchiseId);
       soundEngine.playGavelHammerSound();
       soundEngine.playSoldFanfare();
@@ -1121,29 +894,19 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         `Sold! ${playerToSell.name} sold to ${winningTeam?.name || soldToFranchiseId} for PKR ${(soldPrice / 10000000).toFixed(2)} Crore!`
       );
 
-      broadcastSync({
-        franchises: updatedFranchises,
-        players: updatedPlayers,
-        rtmState: null,
-        isTimerRunning: false,
-        timerExpiresAt: null,
-      });
-
-      setTimeout(() => {
-        setAnnouncementOverlay(null);
-        goToNextPlayer();
-      }, 4000);
+      markChanged();
     },
-    [franchises, players, goToNextPlayer, broadcastSync]
+    [role, franchises, players, goToNextPlayer, markChanged]
   );
 
   // Finalize current player (Sold, Unsold, or Trigger RTM)
   const finalizePlayer = useCallback(
     (forceSold?: boolean, winningBidParam?: Bid | null) => {
       const current = players[currentPlayerIndex];
-      if (!current) return;
+      if (role !== "admin" || auctionStatus !== "Live" || rtmState || current?.status !== "upcoming") return;
 
       const finalBid = winningBidParam !== undefined ? winningBidParam : (currentBids.length > 0 ? currentBids[currentBids.length - 1] : null);
+      if (forceSold && !finalBid) return;
       const isSold = forceSold !== undefined ? forceSold : !!finalBid;
 
       setIsTimerRunning(false);
@@ -1160,7 +923,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (
             originalFranchise &&
             (originalFranchise.rtmCardsLeft ?? 2) > 0 &&
-            originalFranchise.remainingPurse >= finalBid.amount
+            validateBid(finalBid.amount, current, originalFranchise, null, players, settings.minSquadSize, settings.maxSquadSize).valid
           ) {
             const newRtm: RtmState = {
               active: true,
@@ -1189,7 +952,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 amount: finalBid.amount,
               }
             );
-            broadcastSync({ rtmState: newRtm, isTimerRunning: false, timerExpiresAt: null });
+            markChanged();
             return;
           }
         }
@@ -1217,16 +980,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           playerName: current.name,
         });
 
-        broadcastSync({ players: updatedPlayers, isTimerRunning: false, timerExpiresAt: null });
-
-        setTimeout(() => {
-          setAnnouncementOverlay(null);
-          goToNextPlayer();
-        }, 3500);
+        markChanged();
       }
     },
-    [players, currentPlayerIndex, currentBids, franchises, settings.enableRTM, completePlayerSale, goToNextPlayer, broadcastSync]
+    [role, auctionStatus, rtmState, players, currentPlayerIndex, currentBids, franchises, settings.enableRTM, completePlayerSale, goToNextPlayer, markChanged]
   );
+
+  useEffect(() => {
+    if (role !== "admin" || auctionStatus !== "Live" || isTimerRunning || rtmState ||
+        !currentPlayer || !["sold", "unsold"].includes(currentPlayer.status)) return;
+    const timeout = setTimeout(goToNextPlayer, 4000);
+    return () => clearTimeout(timeout);
+  }, [role, auctionStatus, isTimerRunning, rtmState, currentPlayer, goToNextPlayer]);
 
   const undoLastAuctionResult = () => {
     if (role !== "admin") return { success: false, message: "Auctioneer access required." };
@@ -1239,7 +1004,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const targetIndex = players.findIndex((player) => player.id === lastResult.playerId);
     if (targetIndex === -1) return { success: false, message: "The player from the last result could not be found." };
     const target = players[targetIndex];
-    if (lastResult.type === "sold" && target.status !== "sold") {
+    if (target.status !== lastResult.type || target.soldToFranchiseId !== lastResult.franchiseId) {
       return { success: false, message: "That player has changed since the sale; the result cannot be safely undone." };
     }
 
@@ -1287,25 +1052,21 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setAnnouncementOverlay(null);
     setEventLogs(updatedEventLogs);
     lastFinalizedIdxRef.current = null;
-    broadcastSync({
-      players: updatedPlayers,
-      franchises: updatedFranchises,
-      currentPlayerIndex: targetIndex,
-      currentBids: [],
-      franchiseStatuses: {},
-      timer: duration,
-      timerExpiresAt: null,
-      isTimerRunning: false,
-      auctionStatus: "Paused",
-      rtmState: null,
-      eventLogs: updatedEventLogs,
-    });
+    markChanged();
     return { success: true, message: `${target.name} is back in the queue. The auction is paused.` };
   };
+
+  const canActFor = (id?: string | null) => Boolean(id) &&
+    (role === "admin" || (role === "team_owner" && id === authenticatedFranchiseId));
+  const rtmAction = (action: string, amount?: number) => teamAction(action, {
+    franchiseId: authenticatedFranchiseId, stage: rtmState?.stage, playerId: rtmState?.playerId, amount,
+  });
 
   // RTM Action Handlers
   const exerciseRtm = () => {
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
+    if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
+    if (role === "team_owner" && cloud) { void rtmAction("exercise"); return; }
     const nextState: RtmState = {
       ...rtmState,
       stage: "awaiting_raise",
@@ -1324,11 +1085,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         franchiseName: rtmState.originalFranchiseName,
       }
     );
-    broadcastSync({ rtmState: nextState });
+    markChanged();
   };
 
   const declineRtmInitial = () => {
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
+    if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
+    if (role === "team_owner" && cloud) { void rtmAction("decline"); return; }
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined RTM for ${currentPlayer?.name}. Selling to ${rtmState.highestBidderFranchiseName}.`,
@@ -1343,24 +1106,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  const submitRtmRaise = (newAmount: number): { success: boolean; message: string } => {
+  const submitRtmRaise = async (newAmount: number): Promise<ActionResult> => {
     if (!rtmState || rtmState.stage !== "awaiting_raise") {
       return { success: false, message: "RTM is not awaiting a revised bid." };
     }
-    if (newAmount <= rtmState.initialBidAmount) {
-      return {
-        success: false,
-        message: `Revised bid must be strictly greater than current bid of PKR ${(rtmState.initialBidAmount / 10000000).toFixed(2)} Crore!`,
-      };
-    }
-
-    const highestBidderTeam = franchises.find((f) => f.id === rtmState.highestBidderFranchiseId);
-    if (highestBidderTeam && highestBidderTeam.remainingPurse < newAmount) {
-      return {
-        success: false,
-        message: `${rtmState.highestBidderFranchiseName} does not have sufficient remaining purse for PKR ${(newAmount / 10000000).toFixed(2)} Cr!`,
-      };
-    }
+    const bidder = franchises.find(f => f.id === rtmState.highestBidderFranchiseId);
+    if (!bidder || !currentPlayer || !canActFor(bidder.id)) return { success: false, message: "Highest bidder required." };
+    const check = validateBid(newAmount, currentPlayer, bidder, rtmState.initialBidAmount, players, settings.minSquadSize, settings.maxSquadSize);
+    if (!check.valid) return { success: false, message: check.reason! };
+    if (role === "team_owner" && cloud) return rtmAction("raise", newAmount);
 
     const nextState: RtmState = {
       ...rtmState,
@@ -1382,20 +1136,29 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         amount: newAmount,
       }
     );
-    broadcastSync({ rtmState: nextState });
+    markChanged();
     return { success: true, message: `Final price raised to PKR ${(newAmount / 10000000).toFixed(2)} Cr.` };
   };
 
   const acceptRtmFinal = () => {
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
+    if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
+    if (role === "team_owner" && cloud) { void rtmAction("match"); return; }
     const current = players.find((p) => p.id === rtmState.playerId);
     if (current) {
-      completePlayerSale(current, rtmState.originalFranchiseId, rtmState.revisedBidAmount, true);
+      const original = franchises.find(f => f.id === rtmState.originalFranchiseId);
+      if (!original || !validateBid(rtmState.revisedBidAmount, current, original, null, players, settings.minSquadSize, settings.maxSquadSize).valid) {
+        setSyncError("This franchise cannot afford the revised bid.");
+        return;
+      }
+      completePlayerSale(current, original.id, rtmState.revisedBidAmount, true);
     }
   };
 
   const declineRtmFinal = () => {
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
+    if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
+    if (role === "team_owner" && cloud) { void rtmAction("decline"); return; }
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined to match PKR ${(rtmState.revisedBidAmount / 10000000).toFixed(2)} Cr. Sold to ${rtmState.highestBidderFranchiseName}!`,
@@ -1412,6 +1175,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const cancelRtm = () => {
+    if (role !== "admin") return;
     if (!rtmState) return;
     const current = players.find((p) => p.id === rtmState.playerId);
     if (current) {
@@ -1420,8 +1184,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const goToPreviousPlayer = () => {
+    if (role !== "admin") return;
     if (currentPlayerIndex > 0) {
-      const prevIdx = currentPlayerIndex - 1;
+      let prevIdx = currentPlayerIndex - 1;
+      while (prevIdx >= 0 && players[prevIdx].status !== "upcoming") prevIdx--;
+      if (prevIdx < 0) return;
       const duration = settings.defaultTimerSeconds || 30;
       const isLive = auctionStatus === "Live";
       const expiresAt = isLive ? Date.now() + duration * 1000 : null;
@@ -1433,20 +1200,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setCurrentPlayerIndex(prevIdx);
       setRtmState(null);
       lastFinalizedIdxRef.current = null;
-      broadcastSync({
-        currentPlayerIndex: prevIdx,
-        currentBids: [],
-        franchiseStatuses: {},
-        timer: duration,
-        timerExpiresAt: expiresAt,
-        isTimerRunning: isLive,
-        rtmState: null,
-      });
+      markChanged();
     }
   };
 
   const selectPlayerForAuction = (playerId: string) => {
-    const idx = players.findIndex((p) => p.id === playerId);
+    if (role !== "admin") return;
+    const idx = players.findIndex((p) => p.id === playerId && p.status === "upcoming");
     if (idx !== -1) {
       const duration = settings.defaultTimerSeconds || 30;
       const isLive = auctionStatus === "Live";
@@ -1459,15 +1219,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setCurrentPlayerIndex(idx);
       setRtmState(null);
       lastFinalizedIdxRef.current = null;
-      broadcastSync({
-        currentPlayerIndex: idx,
-        currentBids: [],
-        franchiseStatuses: {},
-        timer: duration,
-        timerExpiresAt: expiresAt,
-        isTimerRunning: isLive,
-        rtmState: null,
-      });
+      markChanged();
     }
   };
 
@@ -1486,7 +1238,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           soundEngine.playTickSound(false);
         }
 
-        if (remaining <= 0) {
+        if (role === "admin" && remaining <= 0) {
           if (lastFinalizedIdxRef.current !== currentPlayerIndex) {
             lastFinalizedIdxRef.current = currentPlayerIndex;
             setIsTimerRunning(false);
@@ -1502,7 +1254,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Real-time automatic skip/out rule check
   useEffect(() => {
-    if (auctionStatus !== "Live" || !isTimerRunning || !currentPlayer) return;
+    if (role !== "admin" || auctionStatus !== "Live" || !isTimerRunning || !currentPlayer) return;
 
     const currentLeadingFranchiseId = highestBid ? highestBid.franchiseId : null;
     const eligibleFranchises = franchises.filter((f) => {
@@ -1528,12 +1280,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [franchiseStatuses, auctionStatus, isTimerRunning, highestBid, currentPlayer, franchises, players, settings.autoSellOnAllOut, finalizePlayer]);
 
   // Place a Bid
-  const placeBid = (franchiseIdParam?: string, customAmount?: number): { success: boolean; message: string } => {
-    const biddingFranchiseId =
-      franchiseIdParam ||
-      (role === "team_owner" ? authenticatedFranchiseId : null) ||
-      (role === "admin" ? franchises[0]?.id : null);
-
+  const placeBid = async (franchiseIdParam?: string, customAmount?: number): Promise<ActionResult> => {
+    const biddingFranchiseId = franchiseIdParam || authenticatedFranchiseId;
+    if (!canActFor(biddingFranchiseId) || !isTimerRunning || rtmState) {
+      return { success: false, message: "Bidding is unavailable for this team." };
+    }
     if (!biddingFranchiseId) {
       return { success: false, message: "Spectator Mode: You are in read-only mode. Please login or select a franchise to bid." };
     }
@@ -1582,6 +1333,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { success: false, message: validation.reason || "Bid is invalid." };
     }
 
+    if (cloud) {
+      const result = await teamAction("bid", { franchiseId: franchise.id, playerId: currentPlayer.id, amount: proposedAmount });
+      if (!result.success) return result;
+      soundEngine.playBidSound();
+      return { success: true, message: `Bid accepted for ${franchise.name}.` };
+    }
     const newBid: Bid = {
       id: `bid-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       playerId: currentPlayer.id,
@@ -1629,55 +1386,27 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       amount: proposedAmount,
     });
 
-    if (isSupabaseConfigured()) {
-      recordSupabaseBid(newBid);
-    }
-
-    broadcastSync({
-      currentBids: updatedBids,
-      franchiseStatuses: updatedStatuses,
-      timer: newTimerVal,
-      timerExpiresAt: newExpiresAt,
-      isTimerRunning: true,
-      currentPlayerIndex,
-    });
+    markChanged();
 
     return { success: true, message: `Bid of PKR ${(proposedAmount / 10000000).toFixed(2)} Cr accepted for ${franchise.name}!` };
   };
 
-  const skipCurrentPlayer = (franchiseIdParam?: string) => {
-    const fId = role === "team_owner" ? authenticatedFranchiseId : (franchiseIdParam || authenticatedFranchiseId);
-    if (!fId) return;
-    const f = franchises.find((team) => team.id === fId);
-    if (!f) return;
-    const updatedStatuses = { ...franchiseStatuses, [fId]: "skipped" as const };
-    setFranchiseStatuses(updatedStatuses);
-    addLog("skip", `${f.name} passed/skipped bidding on ${currentPlayer?.name || "current player"}.`, {
-      franchiseId: fId,
-      franchiseName: f.name,
-    });
-    broadcastSync({ franchiseStatuses: updatedStatuses });
+  const changeStatus = (action: "skip" | "out", id = authenticatedFranchiseId) => {
+    if (!id || !canActFor(id) || auctionStatus !== "Live" || !isTimerRunning || !currentPlayer ||
+        highestBid?.franchiseId === id || franchiseStatuses[id] === "out" || rtmState) return;
+    if (cloud) { void teamAction(action, { franchiseId: id, playerId: currentPlayer.id }); return; }
+    setFranchiseStatuses(prev => ({ ...prev, [id]: action === "skip" ? "skipped" : "out" }));
+    addLog(action, `${id.toUpperCase()} · ${action} · ${currentPlayer.name}`, { franchiseId: id });
+    markChanged();
   };
-
-  const outCurrentPlayer = (franchiseIdParam?: string) => {
-    const fId = role === "team_owner" ? authenticatedFranchiseId : (franchiseIdParam || authenticatedFranchiseId);
-    if (!fId) return;
-    if (highestBid && highestBid.franchiseId === fId) return;
-    const f = franchises.find((team) => team.id === fId);
-    if (!f) return;
-    const updatedStatuses = { ...franchiseStatuses, [fId]: "out" as const };
-    setFranchiseStatuses(updatedStatuses);
-    addLog("out", `${f.name} permanently withdrew (OUT) from ${currentPlayer?.name || "current player"}.`, {
-      franchiseId: fId,
-      franchiseName: f.name,
-    });
-    broadcastSync({ franchiseStatuses: updatedStatuses });
-  };
+  const skipCurrentPlayer = (id?: string) => changeStatus("skip", id);
+  const outCurrentPlayer = (id?: string) => changeStatus("out", id);
 
   const toggleBotBidding = () => {
+    if (role !== "admin") return;
     setSettings((prev) => {
       const updated = { ...prev, botBiddingEnabled: !prev.botBiddingEnabled };
-      broadcastSync({ settings: updated });
+      markChanged();
       return updated;
     });
   };
@@ -1687,7 +1416,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     if (
-      auctionStatus !== "Live" ||
+      role !== "admin" || auctionStatus !== "Live" ||
       !isTimerRunning ||
       settings.botBiddingEnabled === false ||
       rtmState?.active ||
@@ -1723,7 +1452,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       // Eligible bot franchises (all except IU and current leader)
       const eligibleBots = franchises.filter((f) => {
-        if (f.id === manualTeamId) return false;
+        if (f.id === manualTeamId || f.isClaimed) return false;
         if (f.id === currentLeadingFranchiseId) return false;
         if (franchiseStatuses[f.id] === "out") return false;
 
@@ -1791,12 +1520,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     franchises,
     franchiseStatuses,
     players,
-    timer,
+    role,
   ]);
 
   // --- Automatic RTM 30-Second Countdown & Auto-Decline Engine ---
   useEffect(() => {
-    if (!rtmState || !rtmState.active) return;
+    if (role !== "admin" || !rtmState?.active || !currentPlayer) return;
+    if (rtmState.decision) {
+      const match = rtmState.decision === "match";
+      completePlayerSale(currentPlayer, match ? rtmState.originalFranchiseId : rtmState.highestBidderFranchiseId,
+        rtmState.revisedBidAmount ?? rtmState.initialBidAmount, match);
+      return;
+    }
 
     // Check 30-second expiry every 500ms
     const expiryInterval = setInterval(() => {
@@ -1804,7 +1539,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const now = Date.now();
       if (now >= rtmState.expiresAt) {
         clearInterval(expiryInterval);
-        if (rtmState.stage === "prompt_rtm") {
+        if (rtmState.stage === "awaiting_raise") {
+          completePlayerSale(currentPlayer, rtmState.originalFranchiseId, rtmState.initialBidAmount, true);
+        } else if (rtmState.stage === "prompt_rtm") {
           addLog("rtm", `RTM 30-second timer expired without response. Auto-declined!`);
           declineRtmInitial();
         } else if (rtmState.stage === "rtm_decision") {
@@ -1818,7 +1555,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const manualTeamId = settings.manualFranchiseId || "iu";
     let botRtmTimeout: NodeJS.Timeout | null = null;
 
-    if (settings.botBiddingEnabled !== false) {
+    const respondingId = rtmState.stage === "awaiting_raise" ? rtmState.highestBidderFranchiseId : rtmState.originalFranchiseId;
+    if (settings.botBiddingEnabled && !franchises.find(f => f.id === respondingId)?.isClaimed) {
       if (rtmState.stage === "prompt_rtm" && rtmState.originalFranchiseId !== manualTeamId) {
         botRtmTimeout = setTimeout(() => {
           const originalBot = franchises.find((f) => f.id === rtmState.originalFranchiseId);
@@ -1871,6 +1609,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ]);
 
   const shuffleUpcomingPlayers = () => {
+    if (role !== "admin" || currentBids.length || rtmState) return;
     const upcoming = players.filter((p) => p.status === "upcoming");
     for (let i = upcoming.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -1880,10 +1619,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updatedPlayers = players.map((p) => (p.status === "upcoming" ? upcoming[uIdx++] : p));
     setPlayers(updatedPlayers);
     addLog("admin", "Upcoming player pool order randomized (Pot Draw Order).");
-    broadcastSync({ players: updatedPlayers });
+    markChanged();
   };
 
   const reEnterUnsoldPlayers = (selectedPlayerIds?: string[], discountPercent: number = 0) => {
+    if (role !== "admin" || rtmState || currentBids.length || !players.some(p => p.status === "unsold")) return;
     const updatedPlayers = players.map((p) => {
       const shouldReEnter =
         p.status === "unsold" &&
@@ -1922,20 +1662,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addLog("round2", `Accelerated Auction Round started for ${count} unsold players with ${discountPercent}% price adjustment.`);
     soundEngine.speakAnnouncement(`Accelerated auction round has begun for unsold players!`);
 
-    broadcastSync({
-      players: updatedPlayers,
-      currentPlayerIndex: newIdx,
-      currentBids: [],
-      franchiseStatuses: {},
-      timer: duration,
-      timerExpiresAt: expiresAt,
-      auctionStatus: "Live",
-      isTimerRunning: true,
-      rtmState: null,
-    });
+    markChanged();
   };
 
   const startAuction = () => {
+    if (role !== "admin") return;
+    if (auctionStatus === "Live" || rtmState) return;
+    if (auctionStatus === "Paused") return resumeAuction();
     let currentPool = players;
     if (settings.playerOccurrenceOrder === "random") {
       const upcoming = players.filter((p) => p.status === "upcoming");
@@ -1949,6 +1682,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     const duration = settings.defaultTimerSeconds || 30;
     const expiresAt = Date.now() + duration * 1000;
+    const first = currentPool.findIndex(p => p.status === "upcoming");
+    if (first === -1) return setSyncError("Add an upcoming player first.");
+    setCurrentPlayerIndex(first);
+    setCurrentBids([]);
+    setFranchiseStatuses({});
     setAuctionStatus("Live");
     setIsTimerRunning(true);
     setTimer(duration);
@@ -1957,33 +1695,22 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addLog("start", "Live Player Auction started!");
     soundEngine.speakAnnouncement("The PSL Mock Auction is now live! Bidding has commenced.");
 
-    broadcastSync({
-      players: currentPool,
-      auctionStatus: "Live",
-      isTimerRunning: true,
-      timer: duration,
-      timerExpiresAt: expiresAt,
-      currentPlayerIndex,
-      currentBids: [],
-      franchiseStatuses: {},
-      rtmState: null,
-    });
+    markChanged();
   };
 
   const pauseAuction = () => {
+    if (role !== "admin") return;
+    if (auctionStatus !== "Live" || !isTimerRunning || rtmState) return;
     setAuctionStatus("Paused");
     setIsTimerRunning(false);
     setTimerExpiresAt(null);
     addLog("pause", "Auction paused by administrator.");
-    broadcastSync({
-      auctionStatus: "Paused",
-      isTimerRunning: false,
-      timerExpiresAt: null,
-      timer,
-    });
+    markChanged();
   };
 
   const resumeAuction = () => {
+    if (role !== "admin") return;
+    if (auctionStatus !== "Paused" || rtmState) return;
     const duration = timer > 0 ? timer : settings.defaultTimerSeconds || 30;
     const expiresAt = Date.now() + duration * 1000;
     setAuctionStatus("Live");
@@ -1992,15 +1719,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setTimerExpiresAt(expiresAt);
     lastFinalizedIdxRef.current = null;
     addLog("resume", "Auction resumed.");
-    broadcastSync({
-      auctionStatus: "Live",
-      isTimerRunning: true,
-      timerExpiresAt: expiresAt,
-      timer: duration,
-    });
+    markChanged();
   };
 
   const startRoundTwo = () => {
+    if (role !== "admin" || rtmState || currentBids.length) return;
     const unsoldPlayers = players.filter((p) => p.status === "unsold");
     if (unsoldPlayers.length === 0) return;
 
@@ -2035,26 +1758,22 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addLog("round2", "Second Auction Round initiated for Unsold Players!");
     soundEngine.speakAnnouncement("Second auction round has commenced for unsold players!");
 
-    broadcastSync({
-      players: updatedPlayers,
-      currentPlayerIndex: targetIdx,
-      currentBids: [],
-      franchiseStatuses: {},
-      timer: duration,
-      timerExpiresAt: expiresAt,
-      auctionStatus: "Live",
-      isTimerRunning: true,
-      rtmState: null,
-    });
+    markChanged();
   };
 
   const resetAuction = () => {
-    setFranchises(INITIAL_FRANCHISES);
+    if (role !== "admin") return;
+    setAnnouncementOverlay(null);
+    setFranchises(INITIAL_FRANCHISES.map(team => ({
+      ...team, initialPurse: settings.totalPursePerTeam, remainingPurse: settings.totalPursePerTeam,
+      minSquadSize: settings.minSquadSize, maxSquadSize: settings.maxSquadSize,
+      rtmCardsLeft: settings.rtmCardsPerFranchise, initialRtmCards: settings.rtmCardsPerFranchise,
+    })));
     setPlayers(INITIAL_PLAYERS);
     setCurrentPlayerIndex(0);
     setCurrentBids([]);
     setFranchiseStatuses({});
-    setTimer(DEFAULT_SETTINGS.defaultTimerSeconds);
+    setTimer(settings.defaultTimerSeconds);
     setTimerExpiresAt(null);
     setIsTimerRunning(false);
     setAuctionStatus("Ready");
@@ -2063,29 +1782,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setWatchlists([]);
     setRtmState(null);
     lastFinalizedIdxRef.current = null;
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {}
-    }
-    broadcastSync({
-      franchises: INITIAL_FRANCHISES,
-      players: INITIAL_PLAYERS,
-      currentPlayerIndex: 0,
-      currentBids: [],
-      franchiseStatuses: {},
-      timer: DEFAULT_SETTINGS.defaultTimerSeconds,
-      timerExpiresAt: null,
-      isTimerRunning: false,
-      auctionStatus: "Ready",
-      eventLogs: [],
-      tradeOffers: [],
-      watchlists: [],
-      rtmState: null,
-    });
+    markChanged();
   };
 
   const addPlayer = (newPlayer: Partial<Player>) => {
+    if (role !== "admin") return;
     const id = `p-${Date.now()}`;
     const p: Player = {
       id,
@@ -2109,20 +1810,25 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updatedPlayers = [...players, p];
     setPlayers(updatedPlayers);
     addLog("admin", `New player added: ${p.name} (${p.category})`);
-    broadcastSync({ players: updatedPlayers });
+    markChanged();
   };
 
   const importPlayersList = (newPlayers: Player[]) => {
-    const updatedPlayers = [...players, ...newPlayers];
+    if (role !== "admin") return;
+    const ids = new Set(players.map(player => player.id));
+    const additions = newPlayers.filter(player => !ids.has(player.id) && ids.add(player.id));
+    const updatedPlayers = [...players, ...additions];
     setPlayers(updatedPlayers);
-    addLog("admin", `Successfully imported ${newPlayers.length} players into auction database.`);
-    broadcastSync({ players: updatedPlayers });
+    addLog("admin", `Successfully imported ${additions.length} players into auction database.`);
+    markChanged();
   };
 
   const retainPlayer = (franchiseId: string, playerId: string, price: number) => {
+    if (!canRetain || players.filter(p => p.isRetained && p.soldToFranchiseId === franchiseId).length >= settings.maxRetentions) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     const player = players.find((p) => p.id === playerId);
-    if (!franchise || !player) return;
+    if (!franchise || !player || player.status !== "upcoming" || !Number.isSafeInteger(price) ||
+        price <= 0 || price > franchise.remainingPurse || franchise.squadCount >= settings.maxSquadSize) return;
 
     const updatedPlayers = players.map((p) =>
       p.id === playerId
@@ -2151,13 +1857,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       amount: price,
     });
 
-    broadcastSync({ players: updatedPlayers, franchises: updatedFranchises });
+    markChanged();
   };
 
   const directSignPlayer = (franchiseId: string, playerId: string, price: number) => {
+    if (role !== "admin" || !["Ready", "Draft", "Configuration"].includes(auctionStatus)) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     const player = players.find((p) => p.id === playerId);
-    if (!franchise || !player) return;
+    if (!franchise || !player || player.status !== "upcoming" || !Number.isSafeInteger(price) ||
+        price <= 0 || price > franchise.remainingPurse || franchise.squadCount >= settings.maxSquadSize) return;
 
     const updatedPlayers = players.map((p) =>
       p.id === playerId
@@ -2186,11 +1894,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       amount: price,
     });
 
-    broadcastSync({ players: updatedPlayers, franchises: updatedFranchises });
+    markChanged();
   };
+
+  const canRetain = role === "admin" && settings.allowRetentions !== false &&
+    ["Draft", "Configuration", "Ready"].includes(auctionStatus);
 
   // Apply Official PSL 11 Core Retentions to all 8 Franchises
   const applyOfficialPsl11Retentions = (): { count: number; totalPurseSpent: number } => {
+    if (!canRetain) return { count: 0, totalPurseSpent: 0 };
     let count = 0;
     let totalPurseSpent = 0;
 
@@ -2200,6 +1912,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     Object.entries(PSL_11_SQUADS).forEach(([franchiseId, squad]) => {
       const corePlayers = squad.filter((p) => p.isOfficialCoreRetention);
       corePlayers.forEach((corePlayer) => {
+        const team = updatedFranchises.find(f => f.id === franchiseId);
+        if (!team || team.remainingPurse < corePlayer.pricePKR || team.squadCount >= settings.maxSquadSize ||
+            updatedPlayers.filter(p => p.isRetained && p.soldToFranchiseId === franchiseId).length >= settings.maxRetentions ||
+            updatedPlayers.some(p => p.status !== "upcoming" && p.name.trim().toLowerCase() === corePlayer.name.trim().toLowerCase())) return;
         const franchiseIdx = updatedFranchises.findIndex((f) => f.id === franchiseId);
         if (franchiseIdx !== -1) {
           updatedFranchises[franchiseIdx] = {
@@ -2257,18 +1973,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     );
     soundEngine.playSoldFanfare();
 
-    broadcastSync({
-      franchises: updatedFranchises,
-      players: updatedPlayers,
-    });
+    markChanged();
 
     return { count, totalPurseSpent };
   };
 
   // Retain a single PSL 11 squad player for a specific franchise
   const retainPsl11SquadPlayer = (franchiseId: string, pslPlayer: Psl11SquadPlayer) => {
+    if (role !== "admin") return;
     const franchise = franchises.find((f) => f.id === franchiseId);
-    if (!franchise) return;
+    if (!canRetain || !franchise || franchise.squadCount >= settings.maxSquadSize ||
+        players.filter(p => p.isRetained && p.soldToFranchiseId === franchiseId).length >= settings.maxRetentions ||
+        players.some(p => p.status !== "upcoming" && p.name.trim().toLowerCase() === pslPlayer.name.trim().toLowerCase())) return;
 
     if (franchise.remainingPurse < pslPlayer.pricePKR) {
       alert(`${franchise.name} does not have sufficient purse for PKR ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr!`);
@@ -2339,10 +2055,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
 
-    broadcastSync({
-      franchises: updatedFranchises,
-      players: updatedPlayers,
-    });
+    markChanged();
   };
 
   const toggleWatchlist = (
@@ -2352,105 +2065,131 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     notes?: string,
     priority: 'High' | 'Medium' | 'Low' = 'Medium'
   ) => {
-    setWatchlists((prev) => {
-      const exists = prev.find((w) => w.franchiseId === franchiseId && w.playerId === playerId);
-      if (exists) {
-        return prev.filter((w) => !(w.franchiseId === franchiseId && w.playerId === playerId));
-      }
-      return [...prev, { franchiseId, playerId, maxIntendedBid: maxBid, notes, priority, addedAt: Date.now() }];
+    if (role !== "team_owner" || franchiseId !== authenticatedFranchiseId) return;
+    const own = watchlists.filter(item => item.franchiseId === franchiseId);
+    const next = own.some(item => item.playerId === playerId)
+      ? own.filter(item => item.playerId !== playerId)
+      : [...own, { franchiseId, playerId, maxIntendedBid: maxBid, notes, priority, addedAt: Date.now() }];
+    if (!cloud) return setWatchlists(next);
+    if (!watchlistReady) return setSyncError("Watchlist is loading. Please retry.");
+    setWatchlistReady(false);
+    const version = authVersion.current;
+    void getSupabase()?.rpc("psl_save_my_watchlist", { p_watchlist: next }).then(({ error }) => {
+      if (version !== authVersion.current) return;
+      setWatchlistReady(true);
+      if (error) setSyncError(error.message);
+      else setWatchlists(next);
     });
   };
 
   const savePlayingXI = (franchiseId: string, playerIds: string[], captainId?: string, viceCaptainId?: string) => {
-    const updatedFranchises = franchises.map((f) =>
-      f.id === franchiseId
-        ? {
-            ...f,
-            playingXI: playerIds,
-            captainId,
-            viceCaptainId,
-          }
-        : f
-    );
-    setFranchises(updatedFranchises);
-    broadcastSync({ franchises: updatedFranchises });
+    const lineup = players.filter(p => p.soldToFranchiseId === franchiseId && playerIds.includes(p.id));
+    if (!canActFor(franchiseId) || playerIds.length !== 11 || !validatePlayingXI(lineup, settings).valid ||
+        (captainId && (!playerIds.includes(captainId) || captainId === viceCaptainId)) ||
+        (viceCaptainId && !playerIds.includes(viceCaptainId))) return;
+    const selection = { playingXI: playerIds, captainId, viceCaptainId };
+    if (cloud) { void teamAction("lineup", { franchiseId, ...selection }); return; }
+    setFranchises(franchises.map(f => f.id === franchiseId ? { ...f, ...selection } : f));
+    markChanged();
   };
 
-  const proposeTrade = (tradeData: Omit<TradeOffer, "id" | "createdAt" | "status">) => {
-    const newOffer: TradeOffer = {
-      ...tradeData,
-      id: `trade-${Date.now()}`,
-      createdAt: Date.now(),
-      status: "pending",
-    };
-    setTradeOffers((prev) => [newOffer, ...prev]);
-    addLog("trade", `Trade proposed between ${tradeData.fromFranchiseId} and ${tradeData.toFranchiseId}`);
-    broadcastSync({ tradeOffers: [newOffer, ...tradeOffers] });
+  const validTrade = (offer: Omit<TradeOffer, "id" | "createdAt" | "status">) => {
+    const from = franchises.find(f => f.id === offer.fromFranchiseId);
+    const to = franchises.find(f => f.id === offer.toFranchiseId);
+    const cash = offer.offeredCash ?? 0;
+    if (!from || !to || from === to || !Number.isSafeInteger(cash) || cash < 0 ||
+        cash > from.remainingPurse || !tradesOpen(auctionStatus, settings)) return false;
+    const outgoing = players.find(p => p.id === offer.offeredPlayerId && p.soldToFranchiseId === from.id);
+    const incoming = players.find(p => p.id === offer.requestedPlayerId && p.soldToFranchiseId === to.id);
+    if (!outgoing || !incoming) return false;
+    return [from, to].every(team => {
+      const squad = players.filter(p => p.soldToFranchiseId === team.id && p !== outgoing && p !== incoming);
+      squad.push(team === from ? incoming : outgoing);
+      const reserve = Math.max(0, settings.minSquadSize - squad.length) * 6000000;
+      return team.remainingPurse + (team === from ? -cash : cash) >= reserve &&
+        squad.filter(p => p.isOverseas).length <= getMaxOverseasForSquadSize(squad.length);
+    });
   };
 
-  const handleTradeAction = (tradeId: string, action: 'accept' | 'reject' | 'admin_approve' | 'cancel') => {
-    let updatedPlayers = players;
-    let updatedFranchises = franchises;
+  const proposeTrade = async (offer: Omit<TradeOffer, "id" | "createdAt" | "status">) => {
+    if (role !== "team_owner" || authenticatedFranchiseId !== offer.fromFranchiseId || !validTrade(offer)) {
+      setSyncError("Check the trade window, players, purse and overseas limit.");
+      return false;
+    }
+    if (cloud) return (await teamAction("propose", { ...offer, franchiseId: authenticatedFranchiseId })).success;
+    setTradeOffers(prev => [{ ...offer, id: crypto.randomUUID(), createdAt: Date.now(), status: "pending" }, ...prev]);
+    markChanged();
+    return true;
+  };
 
-    const updatedOffers = tradeOffers.map((t) => {
-      if (t.id !== tradeId) return t;
-
-      if (action === "admin_approve" || (action === "accept" && t.status === "pending")) {
-        if (t.offeredPlayerId && t.requestedPlayerId) {
-          updatedPlayers = players.map((p) => {
-            if (p.id === t.offeredPlayerId) return { ...p, soldToFranchiseId: t.toFranchiseId };
-            if (p.id === t.requestedPlayerId) return { ...p, soldToFranchiseId: t.fromFranchiseId };
-            return p;
-          });
-        }
-        if (t.offeredCash) {
-          updatedFranchises = franchises.map((f) => {
-            if (f.id === t.fromFranchiseId) return { ...f, remainingPurse: f.remainingPurse - t.offeredCash! };
-            if (f.id === t.toFranchiseId) return { ...f, remainingPurse: f.remainingPurse + t.offeredCash! };
-            return f;
-          });
-        }
-        return { ...t, status: action === "admin_approve" ? 'approved_by_admin' as const : 'accepted' as const };
-      } else if (action === "reject") {
-        return { ...t, status: 'rejected' as const };
-      } else if (action === "cancel") {
-        return { ...t, status: 'cancelled' as const };
-      }
-      return t;
-    });
-
-    setTradeOffers(updatedOffers);
-    setPlayers(updatedPlayers);
-    setFranchises(updatedFranchises);
-
-    broadcastSync({
-      tradeOffers: updatedOffers,
-      players: updatedPlayers,
-      franchises: updatedFranchises,
-    });
+  const handleTradeAction = (tradeId: string, action: "accept" | "reject" | "admin_approve" | "cancel") => {
+    const trade = tradeOffers.find(t => t.id === tradeId);
+    if (!trade) return;
+    if (role === "team_owner") {
+      const actor = action === "cancel" ? trade.fromFranchiseId : trade.toFranchiseId;
+      if (action === "admin_approve" || actor !== authenticatedFranchiseId || trade.status !== "pending") return;
+      if (action === "accept" && !validTrade(trade)) return setSyncError("This trade is no longer valid.");
+      if (cloud) { void teamAction(action, { franchiseId: actor, tradeId }); return; }
+    } else if (role === "admin") {
+      if (action === "admin_approve") {
+        if (trade.status !== "accepted" || !validTrade(trade)) return setSyncError("This trade is not ready for approval.");
+        const { fromFranchiseId: from, toFranchiseId: to, offeredCash = 0 } = trade;
+        setPlayers(players.map(p => p.id === trade.offeredPlayerId ? { ...p, soldToFranchiseId: to } :
+          p.id === trade.requestedPlayerId ? { ...p, soldToFranchiseId: from } : p));
+        setFranchises(franchises.map(f => {
+          if (f.id !== from && f.id !== to) return f;
+          const lost = f.id === from ? trade.offeredPlayerId : trade.requestedPlayerId;
+          return {
+            ...f, remainingPurse: f.remainingPurse + (f.id === from ? -offeredCash : offeredCash),
+            playingXI: f.playingXI?.filter(id => id !== lost),
+            captainId: f.captainId === lost ? undefined : f.captainId,
+            viceCaptainId: f.viceCaptainId === lost ? undefined : f.viceCaptainId,
+          };
+        }));
+        addLog("trade", `Trade approved between ${from} and ${to}.`);
+      } else if (action !== "reject" || !["pending", "accepted"].includes(trade.status)) return;
+    } else return;
+    const statuses = { accept: "accepted", reject: "rejected", cancel: "cancelled", admin_approve: "approved_by_admin" } as const;
+    setTradeOffers(tradeOffers.map(t => t.id === tradeId ? { ...t, status: statuses[action] } : t));
+    markChanged();
   };
 
   const updateSettings = (newSettings: Partial<AuctionSettings>) => {
+    if (role !== "admin") return false;
     const updated = { ...settings, ...newSettings };
+    const delta = updated.totalPursePerTeam - settings.totalPursePerTeam;
+    const cards = updated.rtmCardsPerFranchise - settings.rtmCardsPerFranchise;
+    if (updated.defaultTimerSeconds < 1 || updated.minSquadSize < 1 || updated.maxSquadSize < updated.minSquadSize ||
+        updated.totalPursePerTeam <= 0 || updated.rtmCardsPerFranchise < 0 ||
+        franchises.some(f => f.remainingPurse + delta < 0 || f.squadCount > updated.maxSquadSize ||
+          (f.rtmCardsLeft ?? settings.rtmCardsPerFranchise) + cards < 0)) {
+      setSyncError("Check the timer, squad sizes, spent purse and RTM cards.");
+      return false;
+    }
+    setFranchises(franchises.map(f => ({
+      ...f, initialPurse: f.initialPurse + delta, remainingPurse: f.remainingPurse + delta,
+      minSquadSize: updated.minSquadSize, maxSquadSize: updated.maxSquadSize,
+      initialRtmCards: updated.rtmCardsPerFranchise,
+      rtmCardsLeft: (f.rtmCardsLeft ?? settings.rtmCardsPerFranchise) + cards,
+    })));
     setSettings(updated);
     addLog("admin", "Auction settings modified.");
-    broadcastSync({ settings: updated });
+    markChanged();
+    return true;
   };
 
   return (
     <AuctionContext.Provider
       value={{
         role,
+        accountEmail,
         authenticatedFranchiseId,
         activeFranchise,
         loginWithAccount,
         sendPasswordReset,
         registerTeamOwner,
         issueFranchiseInvite,
-        loginAsAdmin,
-        loginAsTeamOwner,
         logoutToSpectator,
-        switchRoleDirectly,
         rulePreset,
         setRulePreset,
         auctionStatus,
@@ -2465,7 +2204,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         timerExpiresAt,
         isTimerRunning,
         settings,
-        watchlists,
+        watchlists: role === "team_owner" ? watchlists : [],
         tradeOffers,
         eventLogs,
         rtmState,
@@ -2505,8 +2244,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         botBiddingEnabled: Boolean(settings.botBiddingEnabled),
         isCloudConnected,
         claimFranchise,
-        releaseFranchise,
-        messages,
+        messages: role === "spectator" ? messages.filter(m => m.channel === "spectators") : messages,
         sendMessage,
         deleteMessage,
         announcementOverlay,
@@ -2514,11 +2252,19 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         themeMode,
         toggleThemeMode,
         adminUser,
-        signupAdmin,
         addNewPlayerDuringAuction,
       }}
     >
-      {children}
+      {syncError && (
+        <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-[200] rounded-xl bg-red-900 text-white px-4 py-3 text-sm">
+          {syncError} <button className="ml-3 underline" onClick={() => setSyncError("")}>Dismiss</button>
+        </div>
+      )}
+      {authReady && roomReady ? children : (
+        <div className="p-6 text-center">
+          {syncError ? <button onClick={() => window.location.reload()}>Retry connection</button> : "Loading auction…"}
+        </div>
+      )}
     </AuctionContext.Provider>
   );
 };

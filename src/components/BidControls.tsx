@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
-import { AuthModal } from "./AuthModal";
 import { FranchiseLogo } from "./FranchiseLogo";
 import {
   Gavel,
@@ -23,13 +22,12 @@ export const BidControls: React.FC = () => {
     role,
     activeFranchise,
     authenticatedFranchiseId,
-    switchRoleDirectly,
     franchises,
     players,
     currentPlayer,
     highestBid,
     franchiseStatuses,
-    auctionStatus,
+    auctionStatus, isTimerRunning, timer, rtmState,
     startAuction,
     resumeAuction,
     placeBid,
@@ -41,7 +39,6 @@ export const BidControls: React.FC = () => {
   const isDark = themeMode === "broadcast_dark";
   const [bidError, setBidError] = useState<string | null>(null);
   const [bidSuccess, setBidSuccess] = useState<string | null>(null);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [adminSelectedTeamId, setAdminSelectedTeamId] = useState<string>(franchises[0]?.id || "iu");
   const [showCustomBid, setShowCustomBid] = useState(false);
   const [customBidAmount, setCustomBidAmount] = useState<number | "">("");
@@ -103,6 +100,7 @@ export const BidControls: React.FC = () => {
     );
   }
 
+  const biddingClosed = auctionStatus !== "Live" || !isTimerRunning || timer <= 0 || !!rtmState || currentPlayer?.status !== "upcoming";
   const isLeading = Boolean(highestBid && highestBid.franchiseId === currentActingFranchise.id);
   const myStatus = franchiseStatuses[currentActingFranchise.id] || "active";
   const isOut = myStatus === "out";
@@ -111,10 +109,10 @@ export const BidControls: React.FC = () => {
   const nextMinIncrement = highestBid ? getNextMinimumIncrement(highestBid.amount) : 0;
   const nextBidAmount = highestBid ? highestBid.amount + nextMinIncrement : (currentPlayer?.basePrice || 0);
 
-  const handlePlaceBid = (customAmount?: number) => {
+  const handlePlaceBid = async (customAmount?: number) => {
     setBidError(null);
     setBidSuccess(null);
-    const result = placeBid(currentActingFranchise.id, customAmount);
+    const result = await placeBid(currentActingFranchise.id, customAmount);
     if (!result.success) {
       setBidError(result.message);
     } else {
@@ -218,7 +216,7 @@ export const BidControls: React.FC = () => {
           </div>
         )}
         <button
-          disabled={auctionStatus !== "Live" || isOut || isLeading}
+          disabled={biddingClosed || isOut || isLeading}
           onClick={() => handlePlaceBid(nextBidAmount)}
           className={`w-full py-4 px-6 rounded-2xl font-black text-base uppercase tracking-wider flex items-center justify-between transition-all duration-200 shadow ${
             isLeading
@@ -251,7 +249,7 @@ export const BidControls: React.FC = () => {
       </div>
 
       {/* Quick Increments */}
-      {!isOut && !isLeading && auctionStatus === "Live" && (
+      {!isOut && !isLeading && !biddingClosed && (
         <div className="mt-3 grid grid-cols-3 gap-2">
           <button
             onClick={() => handlePlaceBid(nextBidAmount + 250000)}
@@ -275,7 +273,7 @@ export const BidControls: React.FC = () => {
       )}
 
       {/* Custom Bid Input Option */}
-      {!isOut && !isLeading && auctionStatus === "Live" && (
+      {!isOut && !isLeading && !biddingClosed && (
         <div className="mt-2.5">
           {!showCustomBid ? (
             <button
@@ -326,7 +324,7 @@ export const BidControls: React.FC = () => {
       {/* Skip and Out Controls */}
       <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2.5">
         <button
-          disabled={auctionStatus !== "Live" || isOut || isSkipped || isLeading}
+          disabled={biddingClosed || isOut || isSkipped || isLeading}
           onClick={handleSkip}
           className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
         >
@@ -335,7 +333,7 @@ export const BidControls: React.FC = () => {
         </button>
 
         <button
-          disabled={auctionStatus !== "Live" || isOut || isLeading}
+          disabled={biddingClosed || isOut || isLeading}
           onClick={handleOut}
           className="py-2.5 px-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
         >

@@ -6,11 +6,13 @@ import { useAuction } from "@/context/AuctionContext";
 import { Navbar } from "./Navbar";
 
 export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { themeMode } = useAuction();
+  const { themeMode, role, authenticatedFranchiseId } = useAuction();
   const pathname = usePathname();
   const isDark = themeMode === "broadcast_dark";
 
   // Landing page gets fullscreen treatment — no navbar/footer
+  const restricted = (pathname === "/import" && role !== "admin") ||
+    (pathname === "/trade" && role === "spectator");
   const isLandingPage = pathname === "/";
 
   if (isLandingPage) {
@@ -30,8 +32,13 @@ export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ ch
       }}
     >
       <Navbar />
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
-        {children}
+      <main key={role + authenticatedFranchiseId} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
+        {restricted ? (
+          <div className="mx-auto my-12 max-w-md text-center space-y-3">
+            <h1 className="font-bold text-xl">{pathname === "/import" ? "Auctioneer access required" : "Team owner or auctioneer access required"}</h1>
+            <a className="underline" href="/auction">Back to auction</a>
+          </div>
+        ) : children}
       </main>
       <footer
         className={`border-t py-4 text-center text-xs shadow-inner transition-colors ${

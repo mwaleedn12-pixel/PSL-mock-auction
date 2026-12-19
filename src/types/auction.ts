@@ -169,6 +169,7 @@ export interface AuctionMessage {
 }
 
 export interface RtmState {
+  decision?: "match" | "decline";
   active: boolean;
   playerId: string;
   originalFranchiseId: string;

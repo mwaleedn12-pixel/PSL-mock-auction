@@ -7,6 +7,7 @@ import { useAuction } from "@/context/AuctionContext";
 import { AudioToggle } from "./AudioToggle";
 import { AuthModal } from "./AuthModal";
 import { FranchiseLogo } from "./FranchiseLogo";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { formatPKR } from "@/lib/rules";
 import {
   Gavel,
@@ -17,6 +18,7 @@ import {
   Cloud,
   RefreshCw,
   UserCheck,
+  ArrowLeftRight,
   BarChart3,
   Users,
   LogOut,
@@ -64,6 +66,9 @@ export const Navbar: React.FC = () => {
     { href: "/analytics", label: "Analytics", icon: BarChart3 },
   ];
 
+  const tradeLink = { href: "/trade", label: "Trades", icon: ArrowLeftRight };
+  adminLinks.push(tradeLink);
+  ownerLinks.push(tradeLink);
   const navLinks =
     role === "admin" ? adminLinks : role === "team_owner" ? ownerLinks : spectatorLinks;
 
@@ -106,7 +111,7 @@ export const Navbar: React.FC = () => {
             </Link>
 
             {/* Navigation Links - role filtered */}
-            <nav className="hidden md:flex items-center gap-0.5">
+            <nav className="hidden xl:flex items-center gap-0.5">
               {navLinks.map((link) => {
                 const Icon = link.icon;
                 const isActive = pathname === link.href;
@@ -134,7 +139,7 @@ export const Navbar: React.FC = () => {
             {/* Live Ticker if live */}
             {currentPlayer && auctionStatus === "Live" && (
               <div
-                className={`hidden lg:flex items-center gap-2 rounded-full px-3 py-1 text-xs border ${
+                className={`hidden 2xl:flex items-center gap-2 rounded-full px-3 py-1 text-xs border ${
                   isDark
                     ? "bg-red-950/60 border-red-800/50 text-red-300"
                     : "bg-red-50 border-red-200 text-red-700"
@@ -164,10 +169,10 @@ export const Navbar: React.FC = () => {
               ) : (
                 <div
                   className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-slate-400 text-[10px] font-bold"
-                  title="Local cross-tab sync"
+                  title={isSupabaseConfigured() ? "Reconnecting to live updates" : "Local cross-tab sync"}
                 >
                   <RefreshCw className="w-3 h-3" />
-                  <span className="hidden lg:inline">Local</span>
+                  <span className="hidden lg:inline">{isSupabaseConfigured() ? "Connecting" : "Local"}</span>
                 </div>
               )}
 
@@ -210,14 +215,14 @@ export const Navbar: React.FC = () => {
                 }`}
               >
                 <Home className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Home</span>
+                <span className="hidden lg:inline">{role === "spectator" ? "Home" : "Logout"}</span>
               </button>
 
               {/* Audio Sound Toggle */}
               <AudioToggle />
             </div>
           </div>
-          <nav aria-label="Main navigation" className="md:hidden flex items-center gap-1 overflow-x-auto border-t border-slate-200/70 py-2 no-scrollbar">
+          <nav aria-label="Main navigation" className="xl:hidden flex items-center gap-1 overflow-x-auto border-t border-slate-200/70 py-2 no-scrollbar">
             {navLinks.map((link) => {
               const Icon = link.icon;
               const isActive = pathname === link.href;

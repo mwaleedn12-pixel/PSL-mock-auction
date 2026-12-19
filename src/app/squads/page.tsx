@@ -309,7 +309,7 @@ export default function SquadsPage() {
       <PlayingXIModal
         franchise={currentFranchise}
         allPlayers={players}
-        isOpen={isXIModalOpen}
+        isOpen={canEditPlayingXI && isXIModalOpen}
         onClose={() => setIsXIModalOpen(false)}
         onSave={(playerIds, cId, vcId) => savePlayingXI(currentFranchise.id, playerIds, cId, vcId)}
       />

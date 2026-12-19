@@ -32,7 +32,8 @@ export default function JoinAuctionPage() {
     role,
     settings,
     auctionStatus,
-    switchRoleDirectly,
+    logoutToSpectator,
+    accountEmail,
     loginWithAccount,
     registerTeamOwner,
   } = useAuction();
@@ -56,7 +57,7 @@ export default function JoinAuctionPage() {
     }
     setErrorMessage(null);
     setSelectedFranchiseId(franchiseId);
-    setOwnerNameInput(f.ownerName || "");
+    setOwnerNameInput("");
   };
 
   const handleConfirmClaim = async (e: React.FormEvent) => {
@@ -68,14 +69,14 @@ export default function JoinAuctionPage() {
     }
 
     const res = isSupabaseConfigured()
-      ? await registerTeamOwner(ownerEmailInput, ownerPasswordInput, ownerNameInput.trim(), inviteCodeInput, selectedFranchiseId)
+      ? await registerTeamOwner(accountEmail || ownerEmailInput, ownerPasswordInput, ownerNameInput.trim(), inviteCodeInput, selectedFranchiseId)
       : claimFranchise(selectedFranchiseId, ownerNameInput.trim());
     if (!res.success) {
       setErrorMessage(res.message);
     } else {
       setSuccessMessage(res.message);
       setSelectedFranchiseId(null);
-      if (isSupabaseConfigured()) router.push("/auction");
+      router.push("/auction");
       setTimeout(() => setSuccessMessage(null), 4000);
     }
   };
@@ -84,6 +85,7 @@ export default function JoinAuctionPage() {
     e.preventDefault();
     setErrorMessage(null);
     const res = await loginWithAccount(loginEmail, loginPassword, "team_owner");
+    setLoginPassword("");
     if (!res.success && res.message.startsWith("Account signed in.")) setSuccessMessage(res.message);
     else if (!res.success) setErrorMessage(res.message);
     else router.push("/auction");
@@ -117,11 +119,11 @@ export default function JoinAuctionPage() {
             </Link>
 
             <button
-              onClick={() => switchRoleDirectly("spectator")}
+              onClick={() => { logoutToSpectator(); router.push("/auction"); }}
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-2"
             >
               <Eye className="w-4 h-4" />
-              <span>Join as Viewer (Read-Only)</span>
+              <span>{role === "spectator" ? "Watch as spectator" : "Log out and watch"}</span>
             </button>
           </div>
         </div>
@@ -148,7 +150,7 @@ export default function JoinAuctionPage() {
         </div>
       )}
 
-      {isSupabaseConfigured() && role !== "team_owner" && (
+      {isSupabaseConfigured() && role === "spectator" && !accountEmail && (
         <form onSubmit={handleOwnerLogin} className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">Owner email</label>
@@ -160,6 +162,12 @@ export default function JoinAuctionPage() {
           </div>
           <button type="submit" className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white font-black text-xs">Sign in as owner</button>
         </form>
+      )}
+
+      {accountEmail && role === "spectator" && (
+        <p className="text-sm text-slate-700">Signed in as {accountEmail}. Choose your team below.{" "}
+          <button className="underline" onClick={logoutToSpectator}>Change account</button>
+        </p>
       )}
 
       {/* Currently Claimed Summary Bar if user is an owner */}
@@ -249,7 +257,7 @@ export default function JoinAuctionPage() {
                     <div className="flex items-center justify-between text-slate-500">
                       <span>Owner:</span>
                       <strong className="text-slate-800 font-semibold truncate max-w-[120px]">
-                        {f.ownerName ? f.ownerName : "Unclaimed"}
+                        {f.isClaimed ? f.ownerName : "Unclaimed"}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between text-slate-500">
@@ -280,7 +288,7 @@ export default function JoinAuctionPage() {
                       <Lock className="w-3.5 h-3.5" />
                       <span>Claimed by {f.ownerName}</span>
                     </button>
-                  ) : (
+                  ) : role === "spectator" && (
                     <button
                       onClick={() => handleOpenClaimModal(f.id)}
                       className="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-emerald-600 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors shadow hover:shadow-emerald-600/20"
@@ -296,7 +304,7 @@ export default function JoinAuctionPage() {
       </div>
 
       {/* Claim Modal */}
-      {selectedFranchiseId && (
+      {role === "spectator" && selectedFranchiseId && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -333,6 +341,7 @@ export default function JoinAuctionPage() {
                   <label className="text-xs font-bold text-slate-700 block mb-1">One-time franchise invitation</label>
                   <input type="text" required value={inviteCodeInput} onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())} autoComplete="off" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 font-mono tracking-wider" />
                 </div>
+                {!accountEmail && <>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">Account email</label>
                   <input type="email" required value={ownerEmailInput} onChange={(e) => setOwnerEmailInput(e.target.value)} autoComplete="email" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900" />
@@ -341,6 +350,7 @@ export default function JoinAuctionPage() {
                   <label className="text-xs font-bold text-slate-700 block mb-1">Password (10+ characters)</label>
                   <input type="password" minLength={10} required value={ownerPasswordInput} onChange={(e) => setOwnerPasswordInput(e.target.value)} autoComplete="new-password" className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900" />
                 </div>
+                </>}
               </>}
 
               <div>
@@ -350,7 +360,7 @@ export default function JoinAuctionPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Waleed, Ali Khan"
+                  minLength={2} maxLength={60} placeholder="e.g. Waleed, Ali Khan"
                   value={ownerNameInput}
                   onChange={(e) => setOwnerNameInput(e.target.value)}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 text-slate-900 text-sm font-semibold outline-none"

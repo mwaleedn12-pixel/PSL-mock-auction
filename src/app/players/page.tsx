@@ -31,17 +31,13 @@ export default function PlayerCentrePage() {
     players,
     franchises,
     activeFranchise,
-    authenticatedFranchiseId,
     watchlists,
     toggleWatchlist,
     addPlayer,
     importPlayersList,
-    tradeOffers,
-    proposeTrade,
-    handleTradeAction,
   } = useAuction();
 
-  const [activeTab, setActiveTab] = useState<"database" | "import" | "trade">("database");
+  const [activeTab, setActiveTab] = useState<"database" | "import">("database");
 
   // Database search & filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -66,18 +62,6 @@ export default function PlayerCentrePage() {
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Trade State
-  const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
-  const [fromTeamId, setFromTeamId] = useState(authenticatedFranchiseId || franchises[0]?.id || "iu");
-  const [toTeamId, setToTeamId] = useState("kk");
-  const [offeredPlayerId, setOfferedPlayerId] = useState("");
-  const [requestedPlayerId, setRequestedPlayerId] = useState("");
-  const [offeredCash, setOfferedCash] = useState<number>(0);
-  const [tradeNotes, setTradeNotes] = useState("");
-
-  const fromSquad = players.filter((p) => p.soldToFranchiseId === fromTeamId);
-  const toSquad = players.filter((p) => p.soldToFranchiseId === toTeamId);
 
   // Filter players
   const filteredPlayers = players.filter((p) => {
@@ -162,27 +146,6 @@ export default function PlayerCentrePage() {
     setFileName(null);
   };
 
-  const handleCreateTrade = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!offeredPlayerId || !requestedPlayerId) {
-      alert("Please select both offered and requested players.");
-      return;
-    }
-
-    proposeTrade({
-      fromFranchiseId: fromTeamId,
-      toFranchiseId: toTeamId,
-      offeredPlayerId,
-      requestedPlayerId,
-      offeredCash: Number(offeredCash) || 0,
-      notes: tradeNotes,
-    });
-
-    setIsTradeModalOpen(false);
-    setTradeNotes("");
-    setOfferedCash(0);
-  };
-
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
       {/* Top Header */}
@@ -192,7 +155,7 @@ export default function PlayerCentrePage() {
             <Database className="w-7 h-7 text-emerald-400" /> Player Centre
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Search player profiles, import documents (Excel/CSV), and manage franchise trade deals.
+            Browse player profiles and auction status.
           </p>
         </div>
 
@@ -208,7 +171,7 @@ export default function PlayerCentrePage() {
           >
             Database ({players.length})
           </button>
-          <button
+          {role === "admin" && <button
             onClick={() => setActiveTab("import")}
             className={`px-4 py-2 rounded-xl transition-colors ${
               activeTab === "import"
@@ -217,17 +180,7 @@ export default function PlayerCentrePage() {
             }`}
           >
             Document Import
-          </button>
-          <button
-            onClick={() => setActiveTab("trade")}
-            className={`px-4 py-2 rounded-xl transition-colors ${
-              activeTab === "trade"
-                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Trade Desk ({tradeOffers.length})
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -400,7 +353,7 @@ export default function PlayerCentrePage() {
       )}
 
       {/* TAB 2: DOCUMENT IMPORT */}
-      {activeTab === "import" && (
+      {role === "admin" && activeTab === "import" && (
         <div className="space-y-4">
           <div
             onClick={() => fileInputRef.current?.click()}
@@ -480,64 +433,8 @@ export default function PlayerCentrePage() {
         </div>
       )}
 
-      {/* TAB 3: TRADE DESK */}
-      {activeTab === "trade" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-400">
-              Franchise player transfers and player-plus-money proposals with Auctioneer approval.
-            </p>
-            <button
-              onClick={() => setIsTradeModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow"
-            >
-              <Plus className="w-4 h-4" /> Propose Trade
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {tradeOffers.length === 0 ? (
-              <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-slate-500 text-xs">
-                No active trade proposals. Click &ldquo;Propose Trade&rdquo; to initiate a deal!
-              </div>
-            ) : (
-              tradeOffers.map((t) => {
-                const fromTeam = franchises.find((f) => f.id === t.fromFranchiseId);
-                const toTeam = franchises.find((f) => f.id === t.toFranchiseId);
-                const offPlayer = players.find((p) => p.id === t.offeredPlayerId);
-                const reqPlayer = players.find((p) => p.id === t.requestedPlayerId);
-
-                return (
-                  <div key={t.id} className="p-4 bg-slate-900/80 border border-slate-800 rounded-2xl flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-white">{fromTeam?.shortName} offers {offPlayer?.name}</span>
-                      <span className="text-slate-500"> ➔ </span>
-                      <span className="font-bold text-amber-400">For {toTeam?.shortName}&apos;s {reqPlayer?.name}</span>
-                      {t.offeredCash ? <span className="text-emerald-400 font-mono"> (+{formatPKR(t.offeredCash)})</span> : null}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-800 text-slate-300">
-                        {t.status}
-                      </span>
-                      {role === "admin" && t.status === "pending" && (
-                        <button
-                          onClick={() => handleTradeAction(t.id, "admin_approve")}
-                          className="px-3 py-1 bg-emerald-500 text-slate-950 font-black rounded-lg text-[11px]"
-                        >
-                          Approve
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Add Player Modal */}
-      {isAddModalOpen && (
+      {role === "admin" && isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -626,84 +523,6 @@ export default function PlayerCentrePage() {
                 className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black uppercase tracking-wider mt-2"
               >
                 Save Player
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Propose Trade Modal */}
-      {isTradeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 className="text-base font-black text-white">Propose Player Trade Deal</h3>
-              <button onClick={() => setIsTradeModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateTrade} className="space-y-3.5 my-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">Your Franchise</label>
-                  <select
-                    value={fromTeamId}
-                    onChange={(e) => setFromTeamId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
-                  >
-                    {franchises.map((f) => (
-                      <option key={f.id} value={f.id}>{f.shortName}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">Target Franchise</label>
-                  <select
-                    value={toTeamId}
-                    onChange={(e) => setToTeamId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
-                  >
-                    {franchises.filter((f) => f.id !== fromTeamId).map((f) => (
-                      <option key={f.id} value={f.id}>{f.shortName}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">You Offer</label>
-                  <select
-                    value={offeredPlayerId}
-                    onChange={(e) => setOfferedPlayerId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
-                  >
-                    <option value="">Select player...</option>
-                    {fromSquad.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">You Request</label>
-                  <select
-                    value={requestedPlayerId}
-                    onChange={(e) => setRequestedPlayerId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none"
-                  >
-                    <option value="">Select player...</option>
-                    {toSquad.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black uppercase tracking-wider mt-2"
-              >
-                Send Proposal
               </button>
             </form>
           </div>

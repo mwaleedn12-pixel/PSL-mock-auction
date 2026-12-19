@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useAuction } from "@/context/AuctionContext";
 import { Franchise, Player } from "@/types/auction";
 import { formatPKR, validatePlayingXI } from "@/lib/rules";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
@@ -21,6 +22,7 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { settings } = useAuction();
   const squad = allPlayers.filter((p) => p.soldToFranchiseId === franchise.id);
 
   const [selectedIds, setSelectedIds] = useState<string[]>(franchise.playingXI || []);
@@ -66,7 +68,7 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
     .filter((group) => group.players.length > 0);
 
   const handleSave = () => {
-    const validation = validatePlayingXI(selectedPlayers);
+    const validation = validatePlayingXI(selectedPlayers, settings);
     if (!validation.valid) {
       setValidationErrors(validation.errors);
       return;

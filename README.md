@@ -9,17 +9,17 @@ A web-based real-time automated cricket auction management platform for conducti
 ## 🏏 Key Features
 
 - **Automated Live Auction Engine**:
-  - Server-synchronized countdown timer with automatic last-second bid extensions (+5s on bids within 5s).
+  - Shared countdown with a 10-second minimum remaining after each bid.
   - State machine: Draft → Configuration → Ready → Live → Paused → Completed.
   - Automatic sold finalization to highest valid bidder upon timer expiration.
   - Automatic unsold classification when no valid bids are placed.
-  - Real-time cross-tab synchronization (`BroadcastChannel` & state persistence).
+  - Supabase Realtime updates with a polling fallback. Local demo tabs use browser storage.
 
 - **Realistic Bidding Rules & Validation (FR-07, FR-10)**:
-  - Minimum bid increment brackets (5 Lakh, 10 Lakh, 25 Lakh, 50 Lakh).
+  - Minimum bid increment brackets (2.5 Lakh, 5 Lakh, 10 Lakh, 15 Lakh).
   - Minimum reserve purse enforcement: guarantees team retains enough budget to complete minimum squad size (`16`).
-  - Maximum squad capacity (`20`) & maximum overseas player (`6`) limits strictly enforced.
-  - Quick increment buttons (+10L, +25L, +50L) and custom bid placements.
+  - Maximum squad capacity (`20`) & overseas player limits (5–7 by squad size) strictly enforced.
+  - Quick increment buttons (+2.5L, +5L, +10L) and custom bid placements.
 
 - **Franchise Skip / Pass & Out Functionality (FR-09)**:
   - **Skip / Pass**: Temporarily skip bidding on current player (can re-enter before sale).
@@ -80,18 +80,18 @@ A web-based real-time automated cricket auction management platform for conducti
 
 ### Prerequisites
 
-- Node.js 18+ (tested on Node v24)
+- Node.js 24 recommended
 - npm or yarn
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone <your-repo-url>
-cd "PSL mock Auction"
+git clone https://github.com/mwaleedn12-pixel/PSL-mock-auction.git
+cd PSL-mock-auction
 
 # Install dependencies
-npm install
+npm ci
 
 # Run the local development server
 npm run dev
@@ -108,30 +108,36 @@ npm start
 
 ---
 
-## 🌐 Deploy to Vercel
+## Multi-user setup
 
-1. Push this repository to GitHub:
-   ```bash
-   git add .
-   git commit -m "feat: complete PSL 12 automated mock auction manager"
-   git remote add origin https://github.com/<your-username>/psl-12-mock-auction-manager.git
-   git push -u origin main
-   ```
-2. Import the repository in [Vercel](https://vercel.com/new).
-3. Framework Preset will automatically detect **Next.js**.
-4. Click **Deploy**!
+Without Supabase the app is a local preview. It has no auctioneer login. For a shared auction, use the following steps.
 
-## 🔐 Secure Multi-User Setup
+1. In the Supabase SQL Editor run `supabase/schema.sql`, then `supabase/role_security.sql`. For an existing project with the room tables, rerun just `role_security.sql` before deploying the updated app.
+2. Create or choose a trusted, confirmed account under **Authentication → Users**. In `supabase/approve_auctioneer.sql` replace the example email with that account's email. Run the file in the SQL Editor. Repeat for each trusted auctioneer.
+3. Copy `.env.example` to `.env.local` and fill in the Supabase project URL and public anon key. Use the same two environment variables in Vercel and rebuild. Keep the service-role key out of the app.
+4. Sign in at `/admin`. In the franchise lobby generate a private invite per owner. Each code is valid once for 72 hours. A replacement code invalidates the earlier one.
+5. Owners register at `/join`. If email confirmation is enabled, confirm the email, sign in at `/join`, select the same franchise and enter its code. A signed-in owner needs no code on later visits.
+6. Share `/auction?role=spectator` with viewers. Keep an auctioneer tab open during the auction. That tab handles automatic sales, RTM timeouts and queue progression. Database checks enforce the bid deadline even while the auctioneer is offline.
 
-The app has three roles: public spectators, team owners, and the auctioneer. Real privileged accounts require Supabase; without Supabase the app runs as a local demo and cannot sign in an auctioneer.
+**Upgrading an older project** requires approval of existing auctioneers once. Earlier versions allowed self-registration. The migration preserves users and owner assignments, disables unapproved auctioneers and leaves approved accounts active on reruns. Review existing team assignments before opening the room. Reissue any unused invitations created by untrusted accounts. Old clients must reload after deployment.
 
-1. Create a Supabase project and run `supabase/schema.sql`, then `supabase/role_security.sql` in the SQL Editor, in that order. If those scripts were already run, rerun `role_security.sql` to add the verified-auctioneer signup trigger.
-2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local` and your deployment environment. Do not add a service-role key to the browser app.
-3. In Supabase Auth settings, keep email confirmations enabled. Auctioneers create individual accounts from **Auctioneer Login → Create your own account**. The database grants the internal `admin` role after the account's email is confirmed; no project-owner role assignment is required. Each auctioneer has a separate Supabase Auth user. This open signup flow lets any verified email address become an auctioneer, so use it only for a private mock-auction project.
-4. Sign in to the Auctioneer Room, open the franchise lobby, and generate a one-time invite for each team. Share each code privately; it expires after 72 hours and can be used once.
-5. Team owners open `/join`, choose their franchise, and register with the invite code. Spectators can open the public auction link without an account.
+For password resets, allow `http://localhost:3000/reset-password` and your deployed `/reset-password` URL in Supabase Auth redirect settings.
 
-Supabase Auth email confirmation can stay enabled. Owners confirm their email, sign in on `/join`, then enter their invite code to complete the franchise claim. Auctioneers can request a password reset from the login screen. Add `http://localhost:3000/reset-password` and your production `/reset-password` URL under **Authentication → URL Configuration → Redirect URLs** so recovery links can return to the app. Auction state writes are checked by database role and team. Watchlists are stored per franchise under RLS, and owner-channel messages use a separate authenticated table. Public room state omits both. Spectators have read-only access in secure cloud mode.
+### Permissions
+
+| Role | Access |
+| --- | --- |
+| Spectator or unassigned user | Read public auction updates, squads, players, analytics, public messages and reports. An unassigned account can claim an invitation. |
+| Team owner | Bid, pass, withdraw, save a lineup and manage a private watchlist for the assigned franchise. Respond to eligible RTM prompts. Send messages and propose trades. Only the recipient can accept or reject a pending offer. Only the sender can cancel it. |
+| Approved auctioneer | Manage invites, settings, players, retentions, timer, results, simulation, lineups and moderation. Approve accepted trades or reject open offers. Private watchlists stay with their owners. |
+
+Trade offers and notes are part of the public room data. Keep private strategy in the team watchlist. The owners channel is shared by all team owners and approved auctioneers. Room codes are public labels. They grant no access.
+
+Trades are available before or after the auction when enabled. The receiving team accepts the offer first. Only final auctioneer approval moves the players and optional cash.
+
+### Checks
+
+Run `npm run build` to compile and type-check. Run `tests/roles.sql` only against a disposable, empty Supabase test database after both migrations. The script uses temporary test accounts, checks allowed and denied actions, and rolls its changes back. It must run as a database administrator with permission to switch roles.
 
 ---
 

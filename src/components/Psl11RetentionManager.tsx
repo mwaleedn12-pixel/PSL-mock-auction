@@ -24,9 +24,11 @@ export const Psl11RetentionManager: React.FC = () => {
     players,
     applyOfficialPsl11Retentions,
     retainPsl11SquadPlayer,
-    role,
+    role, settings, auctionStatus,
   } = useAuction();
 
+  const canRetain = role === "admin" && settings.allowRetentions !== false &&
+    ["Draft", "Configuration", "Ready"].includes(auctionStatus);
   const [selectedFranchiseId, setSelectedFranchiseId] = useState<string>("raw");
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -49,7 +51,7 @@ export const Psl11RetentionManager: React.FC = () => {
   };
 
   const handleRetainPlayer = (player: Psl11SquadPlayer) => {
-    if (retainedPlayers.length >= 4) {
+    if (retainedPlayers.length >= settings.maxRetentions) {
       alert("Maximum 4 retentions per franchise allowed under official PSL rules!");
       return;
     }
@@ -83,7 +85,7 @@ export const Psl11RetentionManager: React.FC = () => {
           </p>
         </div>
 
-        {role === "admin" && (
+        {canRetain && (
           <button
             onClick={handleApplyAllCore}
             className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-amber-500/20 shrink-0 transition-transform active:scale-95"
@@ -145,7 +147,7 @@ export const Psl11RetentionManager: React.FC = () => {
         <div>
           <span className="text-slate-500 block">Retentions Quota:</span>
           <span className="font-black text-emerald-400 text-sm">
-            {retainedPlayers.length} / 4 Allowed
+            {retainedPlayers.length} / {settings.maxRetentions} Allowed
           </span>
         </div>
         <div>
@@ -255,10 +257,10 @@ export const Psl11RetentionManager: React.FC = () => {
                   </span>
                 ) : isSoldElsewhere ? (
                   <span className="text-[11px] text-slate-500 font-medium">Sold elsewhere</span>
-                ) : role === "admin" ? (
+                ) : canRetain ? (
                   <button
                     onClick={() => handleRetainPlayer(player)}
-                    disabled={retainedPlayers.length >= 4 || activeFranchise.remainingPurse < player.pricePKR}
+                    disabled={activeFranchise.squadCount >= settings.maxSquadSize || retainedPlayers.length >= settings.maxRetentions || activeFranchise.remainingPurse < player.pricePKR}
                     className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-[11px] uppercase tracking-wider transition-colors shadow flex items-center gap-1"
                   >
                     <span>Retain</span>

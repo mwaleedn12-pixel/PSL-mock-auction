@@ -80,7 +80,7 @@ export default function AdminControlPanelPage() {
     toggleBotBidding,
   } = useAuction();
 
-  // Authentication State for Admin Login / Signup
+  // Auctioneer sign-in
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -153,7 +153,7 @@ export default function AdminControlPanelPage() {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
+    const valid = updateSettings({
       name: roomName,
       roomCode: roomCode,
       totalPursePerTeam: Number(totalPurse),
@@ -170,6 +170,7 @@ export default function AdminControlPanelPage() {
       allowTradesBeforeAuction: allowTradesBefore,
       allowTradesAfterAuction: allowTradesAfter,
     });
+    if (!valid) return;
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
   };
@@ -199,7 +200,7 @@ export default function AdminControlPanelPage() {
     setTimeout(() => setPlayerAddSuccess(null), 4000);
   };
 
-  // If not authenticated as Admin, show clean light Login / Signup card
+  // Require sign-in before mounting management controls.
   if (role !== "admin") {
     return (
       <div className="max-w-md mx-auto py-12 px-4 animate-fadeIn">
@@ -210,7 +211,7 @@ export default function AdminControlPanelPage() {
             </div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">Auctioneer Control Room</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Sign in with your email-confirmed auctioneer account.
+              Sign in with your approved auctioneer account.
             </p>
           </div>
 
@@ -288,11 +289,11 @@ export default function AdminControlPanelPage() {
         <div className="flex items-center gap-2">
           {auctionStatus !== "Live" ? (
             <button
-              onClick={startAuction}
+              onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all hover:scale-[1.02]"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Start Live Auction</span>
+              <span>{auctionStatus === "Paused" ? "Resume Auction" : "Start Live Auction"}</span>
             </button>
           ) : (
             <button
@@ -551,7 +552,7 @@ export default function AdminControlPanelPage() {
             </div>
             {saveSuccess && (
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 animate-fadeIn">
-                <Check className="w-3.5 h-3.5" /> Rules Synchronized!
+                <Check className="w-3.5 h-3.5" /> Rules updated
               </span>
             )}
           </div>
@@ -570,7 +571,7 @@ export default function AdminControlPanelPage() {
 
             {/* Room Passcode */}
             <div>
-              <label className="font-bold text-slate-700 block mb-1">Room Code</label>
+              <label className="font-bold text-slate-700 block mb-1">Room Code (public)</label>
               <input
                 type="text"
                 value={roomCode}
@@ -674,7 +675,7 @@ export default function AdminControlPanelPage() {
                 <input
                   type="checkbox"
                   checked={allowTradesBefore}
-                  onChange={(e) => setAllowTradesBefore(e.target.checked)}
+                  onChange={(e) => { setAllowTradesBefore(e.target.checked); setAllowTradesAfter(e.target.checked); }}
                   className="w-4 h-4 text-emerald-600 rounded"
                 />
               </label>
@@ -814,7 +815,7 @@ export default function AdminControlPanelPage() {
                 Once ready, click Start Auction to begin synchronized live bidding across all owner devices.
               </span>
               <button
-                onClick={startAuction}
+                onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
                 className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider transition-colors shadow"
               >
                 🚀 Start Live Auction Now
@@ -979,12 +980,12 @@ export default function AdminControlPanelPage() {
 
                     {(trade.status === 'pending' || trade.status === 'accepted') && (
                       <div className="flex items-center gap-2">
-                        <button
+                        {trade.status === "accepted" && <button
                           onClick={() => handleTradeAction(trade.id, 'admin_approve')}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
                         >
-                          Accept &amp; Execute
-                        </button>
+                          Approve trade
+                        </button>}
                         <button
                           onClick={() => handleTradeAction(trade.id, 'reject')}
                           className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold"

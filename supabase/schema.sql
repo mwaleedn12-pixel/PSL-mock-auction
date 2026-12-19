@@ -72,5 +72,9 @@ CREATE POLICY "Allow public read access to psl_auction_events"
 ON public.psl_auction_events FOR SELECT USING (true);
 
 -- 7. Enable Supabase Realtime Replication for Instant Multi-Device Synchronization
-ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_rooms;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_bids;
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_rooms;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_bids;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
