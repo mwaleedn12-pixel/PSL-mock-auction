@@ -177,7 +177,7 @@ export default function FranchiseDashboardPage() {
                 {franchise.name}
               </h1>
               <p className={`text-xs mt-1 ${isDark ? "text-slate-400" : "text-slate-600"}`}>
-                Franchise Owner: <strong className={isDark ? "text-slate-200" : "text-slate-900"}>{franchise.ownerName || "Unassigned"}</strong>
+                Franchise Owner: <strong className={isDark ? "text-slate-200" : "text-slate-900"}>{franchise.isClaimed ? franchise.ownerName : "Unassigned"}</strong>
               </p>
             </div>
           </div>
@@ -220,7 +220,7 @@ export default function FranchiseDashboardPage() {
               {formatPKR(totalSpent)}
             </p>
             <span className={`text-[10px] mt-1 block font-mono ${isDark ? "text-slate-500" : "text-slate-600"}`}>
-              {spentPercent.toFixed(1)}% of PKR 45.00 Cr purse
+              {spentPercent.toFixed(1)}% of {formatPKR(franchise.initialPurse)} purse
             </span>
           </div>
 
@@ -240,9 +240,9 @@ export default function FranchiseDashboardPage() {
             <span className={`text-[11px] font-bold uppercase tracking-wider block ${isDark ? "text-slate-400" : "text-slate-500"}`}>
               RTM Cards & Overseas
             </span>
-            <div className="flex items-center justify-between mt-1">
+            <div className="flex flex-wrap items-center justify-between mt-1">
               <span className="text-xl font-black text-amber-500 flex items-center gap-1">
-                <Sparkles className="w-4 h-4" /> {franchise.rtmCardsLeft ?? 2} RTM
+                <Sparkles className="w-4 h-4" /> {settings.enableRTM ? (franchise.rtmCardsLeft ?? 0) : 0} RTM
               </span>
               <span className="text-sm font-bold text-cyan-500">
                 {overseasPlayers.length}/{settings.maxOverseas??franchise.maxOverseas} Overseas
@@ -283,7 +283,7 @@ export default function FranchiseDashboardPage() {
 
             <div className={`p-3 rounded-2xl border ${isDark ? "bg-slate-950/60 border-slate-800" : "bg-slate-50 border-slate-200"}`}>
               <span className={`block text-[10px] font-bold uppercase ${isDark ? "text-slate-400" : "text-slate-500"}`}>⚡ Fast Bowlers</span>
-              <p className="text-2xl font-black mt-1 font-mono text-cyan-400">{fastBowlers.length || bowlers.length}</p>
+              <p className="text-2xl font-black mt-1 font-mono text-cyan-400">{fastBowlers.length}</p>
             </div>
 
             <div className={`p-3 rounded-2xl border ${isDark ? "bg-slate-950/60 border-slate-800" : "bg-slate-50 border-slate-200"}`}>
@@ -377,7 +377,7 @@ export default function FranchiseDashboardPage() {
       }`}>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
           <div>
-            <h3 className="text-base font-black">Official Squad Players ({squad.length})</h3>
+            <h3 className="text-base font-black">Squad players ({squad.length})</h3>
             <p className={`text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
               Click any player to inspect available career stats and player details.
             </p>

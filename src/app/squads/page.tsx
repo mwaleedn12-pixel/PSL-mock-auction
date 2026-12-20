@@ -7,7 +7,6 @@ import { formatPKR } from "@/lib/rules";
 import { PlayingXIModal } from "@/components/PlayingXIModal";
 import { Psl11RetentionManager } from "@/components/Psl11RetentionManager";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
-import { exportFranchiseTeamSheetPDF } from "@/lib/export";
 import {
   Users,
   Shield,
@@ -71,16 +70,16 @@ export default function SquadsPage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
-            <Users className="w-7 h-7 text-emerald-400" /> Squad Management & Playing XI
+            <Users className="w-7 h-7 text-emerald-400" /> Squads & Playing XI
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Section 6 & 7: Official roster size (16-20), overseas allocation (5-7), and Under-23 player mandates.
+            {settings.minSquadSize}–{settings.maxSquadSize} players per team · {settings.minUncappedU23Squad} minimum U23 · {settings.minEmerging ?? 0} minimum Emerging
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => exportFranchiseTeamSheetPDF(currentFranchise, players)}
+            onClick={async () => (await import("@/lib/export")).exportFranchiseTeamSheetPDF(currentFranchise, players)}
             className="px-4 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-colors text-white hover:bg-slate-800"
             style={{ borderColor: `${currentFranchise.secondaryColor}88`, backgroundColor: `${currentFranchise.primaryColor}22` }}
           >
@@ -112,7 +111,7 @@ export default function SquadsPage() {
               : "text-slate-400 hover:text-white"
           }`}
         >
-          PSL 12 Live Auction Squads
+          PSL 12 squads
         </button>
         <button
           onClick={() => setViewMode("psl11")}
@@ -123,7 +122,7 @@ export default function SquadsPage() {
           }`}
         >
           <Award className="w-3.5 h-3.5" />
-          PSL 11 Squads &amp; Retention Prices
+          PSL 11 prices
         </button>
       </div>
 

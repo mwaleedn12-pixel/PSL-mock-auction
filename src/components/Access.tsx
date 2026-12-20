@@ -1,227 +1,277 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight, Gavel, Eye, Shield, ArrowLeft } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import { hasDemoHost } from "@/lib/demo";
 import { FranchiseLogo } from "./FranchiseLogo";
+import Link from "next/link";
 
-export function Access({ admin = false }: { admin?: boolean }) {
-  const {
-    role,
-    accountEmail,
-    franchises,
-    loginWithAccount,
-    registerTeamOwner,
-    sendPasswordReset,
-    logoutToSpectator,
-    demoHost,
-    claimFranchise,
-  } = useAuction();
-  const router = useRouter();
-  const cloud = isSupabaseConfigured();
-  const [signup, setSignup] = useState(!admin),
+export function Access({ admin = false, viewer = false }: { admin?: boolean; viewer?: boolean }) {
+  const a = useAuction(),
+    router = useRouter(),
+    cloud = isSupabaseConfigured();
+  const [signup, setSignup] = useState(false),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState("");
-  const [team, setTeam] = useState(""),
-    [code, setCode] = useState(""),
+  const [code, setCode] = useState(""),
+    [team, setTeam] = useState(""),
     [name, setName] = useState("");
   const [msg, setMsg] = useState(""),
     [busy, setBusy] = useState(false);
+  const [invited, setInvited] = useState(false);
+  const owner = !admin && !viewer;
+  const franchise = a.franchises.find((f) => f.id === team);
   useEffect(() => {
-    if (admin) return;
-    const query = new URLSearchParams(location.search);
-    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
-    if (invite && query.get("team")) {
-      setCode(invite);
-      setTeam(query.get("team")!);
-      history.replaceState(null, "", location.pathname);
+    if (admin) {
+      setSignup((!cloud && !hasDemoHost()) || new URLSearchParams(location.search).has("signup"));
+      return;
     }
-  }, [admin]);
-  useEffect(() => {
-    if (!admin && accountEmail) setSignup(true);
-  }, [accountEmail, admin]);
-  if (role !== "spectator")
-    return (
-      <div className="desk panel text-center space-y-4">
-        <h2>You already have an active session</h2>
-        <a className="action" href="/auction">
-          Open auction
-        </a>{" "}
-        <button className="quiet" onClick={logoutToSpectator}>
-          Sign out
-        </button>
-      </div>
-    );
-  const claim = !admin && signup;
+    if (viewer) return;
+    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+    const id = new URLSearchParams(location.search).get("team");
+    if (invite && id) {
+      setInvited(true);
+      setCode(invite);
+      setTeam(id);
+    }
+  }, [admin, viewer, cloud]);
+  const Icon = viewer ? Eye : admin ? Gavel : Shield;
+  const active = a.role !== "spectator" && !viewer;
+  async function submit() {
+    if (viewer) {
+      if (code.trim().toUpperCase() !== a.settings.roomCode.toUpperCase())
+        return setMsg("Incorrect viewer code. Check the code with the admin.");
+      location.replace("/auction?role=spectator&room=" + encodeURIComponent(a.settings.roomCode));
+    } else if (owner) {
+      const result = await a.joinTeam(name, code, team);
+      if (result.success) {
+        history.replaceState(history.state, "", "/join");
+        router.replace("/auction");
+      } else setMsg(result.message);
+    } else if (!cloud) {
+      setMsg(await a.demoHost(email, password, signup));
+    } else if (!signup) {
+      const r = await a.loginWithAccount(email, password, "admin");
+      if (!r.success) setMsg(r.message);
+    } else {
+      const result = await getSupabase()!.auth.signUp({ email: email.trim(), password });
+      if (result.error) return setMsg(result.error.message);
+      setSignup(false);
+      setPassword("");
+      setMsg("Confirm your email and request admin approval before signing in.");
+    }
+  }
   return (
-    <div className="desk max-w-lg mx-auto my-8">
+    <section className="desk max-w-md mx-auto my-6 sm:my-12">
+      <Link className="inline-flex items-center gap-2 mb-5 muted" href="/">
+        <ArrowLeft size={16} />
+        Back home
+      </Link>
       <form
         className="panel space-y-5"
         onSubmit={async (e) => {
           e.preventDefault();
-          setBusy(true);
+          if (busy) return;
           setMsg("");
+          setBusy(true);
           try {
-            if (!cloud && admin) {
-              demoHost();
-              return;
-            }
-            if (admin && signup) {
-              const { error } = await getSupabase()!.auth.signUp({ email: email.trim(), password });
-              setMsg(
-                error?.message ||
-                  "Confirm your email and ask the project owner to approve your account. Then sign in.",
-              );
-              if (!error) {
-                setSignup(false);
-                setPassword("");
-              }
-              return;
-            }
-            const result = !cloud
-              ? claimFranchise(team, name)
-              : claim
-                ? await registerTeamOwner(accountEmail || email, password, name, code, team)
-                : await loginWithAccount(email, password, admin ? "admin" : "team_owner");
-            if (result.success && !admin) router.push("/auction");
-            else setMsg(result.message);
+            await submit();
+          } catch {
+            setMsg("Could not continue. Check your connection and browser storage, then retry.");
           } finally {
             setBusy(false);
           }
         }}
       >
-        <div className="eyebrow text-emerald-700">
-          {cloud ? "Account access" : "Local demo · This browser only"}
+        <div className="access-icon">
+          <Icon size={22} />
         </div>
-        <h1>{admin ? "Admin desk" : "Franchise owner"}</h1>
-        {cloud ? (
-          <div className="tabbar">
-            {[false, true].map((b) => (
-              <button
-                type="button"
-                className="flex-1"
-                aria-pressed={signup === b}
-                key={String(b)}
-                onClick={() => {
-                  setMsg("");
-                  setSignup(b);
-                }}
-              >
-                {b ? (admin ? "Sign up" : "Use invitation") : "Sign in"}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">
-            Connect Supabase for secure accounts, private invitations and multi-device bidding. Keep the
-            demo admin tab open during bidding.
-          </p>
-        )}
-        {admin && signup && <p>New admins need approval from the project owner.</p>}
-        {claim && (
+        {active ? (
           <>
-            <div className="grid grid-cols-4 gap-2">
-              {franchises.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  title={f.name}
-                  disabled={cloud && f.isClaimed}
-                  aria-pressed={team === f.id}
-                  className={
-                    "rounded-xl p-2 flex flex-col items-center gap-1 " +
-                    (team === f.id ? "bg-emerald-100 ring-2 ring-emerald-700" : "bg-slate-50")
-                  }
-                  onClick={() => setTeam(f.id)}
-                >
-                  <FranchiseLogo size={36} franchise={f} />
-                  <b>{f.shortName}</b>
-                </button>
-              ))}
+            <h1>Session active</h1>
+            <p>You’re already in the room as {a.activeFranchise?.name || "admin"}.</p>
+            <Link className="action" href={a.role === "admin" ? "/admin" : "/auction"}>
+              Resume session
+            </Link>
+          </>
+        ) : (
+          <>
+            <div>
+              <h1>
+                {viewer
+                  ? "Join as viewer"
+                  : admin
+                    ? signup
+                      ? "Create admin account"
+                      : "Admin login"
+                    : "Join as owner"}
+              </h1>
+              <p className="muted mt-2">
+                {viewer
+                  ? "Enter the viewer code to watch bids and explore squads."
+                  : owner
+                    ? "Use your franchise invitation. No login required."
+                    : cloud
+                      ? "Only approved admins can manage the auction."
+                      : "Local demo in this browser. Use a test email and a demo password."}
+              </p>
             </div>
-            <p>{franchises.find((f) => f.id === team)?.name || "Choose your franchise"}</p>
-            <label className="block">
-              Owner name
-              <input
-                className="field"
-                required
-                minLength={2}
-                maxLength={60}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            {cloud && (
+            {admin && (
+              <>
+                <label className="block">
+                  Admin email
+                  <input
+                    className="field"
+                    type="email"
+                    value={email}
+                    required
+                    autoComplete="email"
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  Password
+                  <input
+                    className="field"
+                    type="password"
+                    required
+                    minLength={signup ? 10 : 1}
+                    autoComplete={signup ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+                {signup && (
+                  <p className="muted">
+                    Use at least 10 characters.{cloud ? " New admins need project owner approval." : ""}
+                  </p>
+                )}
+              </>
+            )}
+            {owner && (
+              <>
+                {invited && franchise ? (
+                  <div className="flex items-center gap-3">
+                    <FranchiseLogo franchise={franchise} />
+                    <b>{franchise.name}</b>
+                  </div>
+                ) : (
+                  <label className="block">
+                    Franchise
+                    <select
+                      className="field"
+                      required
+                      value={team}
+                      onChange={(e) => setTeam(e.target.value)}
+                    >
+                      <option value="">Select your team</option>
+                      {a.franchises.map((f) => (
+                        <option key={f.id} value={f.id} disabled={f.isClaimed}>
+                          {f.name}
+                          {f.isClaimed ? " · Joined" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {invited && (!franchise || franchise.isClaimed) ? (
+                  <p role="alert">This link is invalid or the team has already joined.</p>
+                ) : (
+                  <label className="block">
+                    Your name
+                    <input
+                      className="field"
+                      required
+                      minLength={2}
+                      maxLength={60}
+                      autoComplete="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+            {!admin && !invited && (
               <label className="block">
-                Private code
+                {viewer ? "Viewer code" : "Private code"}
                 <input
-                  className="field"
+                  className="field uppercase"
                   required
                   autoComplete="off"
+                  autoCapitalize="characters"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                 />
               </label>
             )}
+            {msg && (
+              <p role="status" className="form-feedback">
+                {msg}
+              </p>
+            )}
+            <button
+              className="action w-full"
+              disabled={busy || (owner && (!franchise || franchise.isClaimed))}
+            >
+              {busy
+                ? "Please wait…"
+                : admin
+                  ? signup
+                    ? "Create account"
+                    : "Sign in"
+                  : viewer
+                    ? "Watch auction"
+                    : "Join franchise"}{" "}
+              <ArrowRight size={16} />
+            </button>
+            {admin && (
+              <div className="flex justify-between flex-wrap gap-3">
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => {
+                    setSignup(!signup);
+                    setMsg("");
+                    setPassword("");
+                  }}
+                >
+                  {signup ? "Already registered? Sign in" : "Create admin account"}
+                </button>
+                {cloud && !signup && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={async () =>
+                      setMsg(
+                        email ? (await a.sendPasswordReset(email)).message : "Enter your email first.",
+                      )
+                    }
+                  >
+                    Reset password
+                  </button>
+                )}
+              </div>
+            )}
+            {owner && invited && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => {
+                  setInvited(false);
+                  setCode("");
+                  setMsg("");
+                  history.replaceState(history.state, "", "/join");
+                }}
+              >
+                Use a different code
+              </button>
+            )}
           </>
         )}
-        {cloud &&
-          (claim && accountEmail ? (
-            <p>
-              Signed in as {accountEmail}{" "}
-              <button type="button" className="underline" onClick={logoutToSpectator}>
-                Sign out
-              </button>
-            </p>
-          ) : (
-            <>
-              <label className="block">
-                Email
-                <input
-                  className="field"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <label className="block">
-                Password
-                <input
-                  type="password"
-                  className="field"
-                  required
-                  minLength={signup ? 10 : 1}
-                  autoComplete={signup ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            </>
-          ))}
-        {msg && (
-          <p role="status" className="rounded-lg bg-amber-50 text-amber-900 p-3">
-            {msg}
-          </p>
-        )}
-        <button className="action w-full" disabled={busy || (claim && !team)}>
-          {busy
-            ? "Please wait…"
-            : !cloud && admin
-              ? "Open demo admin"
-              : claim
-                ? "Join franchise"
-                : signup
-                  ? "Create account"
-                  : "Sign in"}
-        </button>
-        {cloud && !signup && (
-          <button type="button" onClick={async () => setMsg((await sendPasswordReset(email)).message)}>
-            Reset password
-          </button>
-        )}
       </form>
-    </div>
+    </section>
   );
 }

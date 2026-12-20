@@ -55,7 +55,7 @@ export function PlayerList({ compact = false }: { compact?: boolean }) {
   const update = (p: Player, patch: Partial<Player>) =>
     setPool(players.map((x) => (x.id === p.id ? { ...p, ...patch } : x)));
   return (
-    <section className="panel space-y-4">
+    <section className="panel player-pool space-y-4">
       <div className="flex flex-wrap items-center gap-3 justify-between">
         <h2>Player pool</h2>
         <input

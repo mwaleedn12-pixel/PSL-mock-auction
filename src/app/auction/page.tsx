@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR, getMaxOverseasForSquadSize, getNextMinimumIncrement } from "@/lib/rules";
@@ -33,7 +33,7 @@ function BidDesk() {
   const status = franchiseStatuses[team.id];
   if (status === "out" || bid?.franchiseId === team.id || !isTimerRunning || timer <= 0)
     return (
-      <p className="font-semibold text-[#c5fa55]">
+      <p className="font-semibold text-[#b1ceff]">
         {status === "out"
           ? "You withdrew from this player"
           : bid?.franchiseId === team.id
@@ -97,20 +97,6 @@ export default function Auction() {
     currentPlayer: p,
     highestBid: bid,
   } = a;
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => {
-    const code = new URLSearchParams(location.search).get("room");
-    setInvalid(code !== null && code !== settings.roomCode);
-  }, [settings.roomCode]);
-  if (invalid)
-    return (
-      <div className="desk panel">
-        Incorrect viewer link.{" "}
-        <a href="/" className="underline">
-          Check the code
-        </a>
-      </div>
-    );
   const live = status === "Live",
     done = status === "Completed";
   const upcoming = players.filter((x) => x.status === "upcoming");
@@ -131,9 +117,10 @@ export default function Auction() {
       ),
     };
   }
+  const [expanded, expand] = useState(false);
   const wish = players.filter((x) => a.watchlists.some((w) => w.playerId === x.id));
   return (
-    <div className="desk space-y-5">
+    <div className={"desk space-y-5 " + (live ? "live-room" : "")}>
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <div className="eyebrow text-emerald-700">
@@ -148,13 +135,41 @@ export default function Auction() {
         {role === "admin" ? (
           <RoomControls />
         ) : (
-          <Link className="quiet" href="/squads">
+          <Link className="quiet squad-link" href="/squads">
             View squads →
           </Link>
         )}
       </div>
+      {!live && !done && (
+        <details className="panel">
+          <summary className="font-bold cursor-pointer">Auction rules</summary>
+          <div className="gridform mt-4">
+            {[
+              ["Team purse", formatPKR(settings.totalPursePerTeam)],
+              ["Players per team", settings.minSquadSize + "–" + settings.maxSquadSize],
+              ["Overseas limit", settings.maxOverseas ?? "5–7 by squad size"],
+              ["Minimum U23", settings.minUncappedU23Squad],
+              ["Minimum Emerging", settings.minEmerging ?? 0],
+              ["RTM cards", settings.enableRTM ? settings.rtmCardsPerFranchise : "Off"],
+              ["Timer", settings.defaultTimerSeconds + "s"],
+              ["Player order", settings.playerOccurrenceOrder],
+              ["Unsold round", settings.reEnterUnsoldRule],
+            ].map(([name, value]) => (
+              <div key={name}>
+                <span className="muted block">{name}</span>
+                <b>{value}</b>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
       {team && (
-        <section className="panel grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <section
+          className={
+            "panel purse grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3" +
+            (expanded ? " expanded" : "")
+          }
+        >
           {[
             ["Total purse", formatPKR(team.initialPurse)],
             ["Spent", formatPKR(team.initialPurse - team.remainingPurse)],
@@ -169,6 +184,15 @@ export default function Auction() {
               <div className="font-extrabold text-base">{v}</div>
             </div>
           ))}
+          {live && (
+            <button
+              className="text-link wallet-toggle"
+              aria-expanded={expanded}
+              onClick={() => expand(!expanded)}
+            >
+              {expanded ? "Less" : "Details"}
+            </button>
+          )}
         </section>
       )}
       <Unsold />
@@ -176,7 +200,7 @@ export default function Auction() {
       <div className="grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] gap-5">
         <section className="darkpanel min-w-0 space-y-6">
           <div className="flex items-center justify-between">
-            <div className="eyebrow text-[#c5fa55]">
+            <div className="eyebrow text-[#b1ceff]">
               {done
                 ? "Final results"
                 : live
@@ -191,7 +215,7 @@ export default function Auction() {
               <div
                 className={
                   "rounded-full grid place-content-center w-16 h-16 border-4 font-black text-xl tabular-nums " +
-                  (live && a.timer <= 5 ? "border-orange-400 text-orange-300" : "border-[#c5fa55]")
+                  (live && a.timer <= 5 ? "border-orange-400 text-orange-300" : "border-[#b1ceff]")
                 }
               >
                 {live || status === "Paused" ? a.timer : settings.defaultTimerSeconds}s
@@ -218,17 +242,18 @@ export default function Auction() {
                   )}
                 </div>
               </div>
-              <Career player={p} />
+
               <div className="border-t border-white/20 pt-5 flex justify-between items-end flex-wrap gap-3">
                 <div>
                   <div className="text-sm text-teal-100">{bid ? "Highest bid" : "Base price"}</div>
-                  <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#c5fa55] mt-1">
+                  <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#b1ceff] mt-1">
                     {formatPKR(bid?.amount ?? p.basePrice)}
                   </div>
                 </div>
                 <b>{bid?.franchiseName ?? (live ? "No bids yet" : "Bidding closed")}</b>
               </div>
-              {live && <BidDesk key={p.id} />}
+              {live && !a.rtmState && <BidDesk key={p.id} />}
+              <Career player={p} />
             </>
           ) : (
             <>
@@ -248,7 +273,7 @@ export default function Auction() {
         <aside className="panel space-y-5">
           <div className="grid grid-cols-3 gap-2">
             {["upcoming", "sold", "unsold"].map((key, i) => (
-              <div className="rounded-xl bg-[#edf5f2] p-3" key={key}>
+              <div className="rounded-xl tile p-3" key={key}>
                 <div className="muted">{["Available", "Sold", "Unsold"][i]}</div>
                 <b className="text-2xl">{players.filter((x) => x.status === key).length}</b>
               </div>
@@ -345,7 +370,8 @@ export default function Auction() {
                     <td>{left}</td>
                     <td>{overseas}</td>
                     <td>
-                      {own.filter((x) => x.isUnder23 && x.isUncapped).length}/{settings.minUncappedU23Squad}
+                      {own.filter((x) => x.isUnder23 && x.isUncapped).length}/
+                      {settings.minUncappedU23Squad}
                     </td>
                     <td>
                       {own.filter((x) => x.category === "Emerging").length}/{settings.minEmerging || 0}

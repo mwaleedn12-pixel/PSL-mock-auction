@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
-import { exportAuctionToExcel, exportAuctionToCSV, generateAuctionPDF } from "@/lib/export";
 import {
   BarChart,
   Bar,
@@ -177,7 +176,7 @@ export default function AnalyticsAndReportsPage() {
       <div className="p-3 px-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-xs text-amber-300">
         <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
         <p>
-          <strong>Notice:</strong> All squad strength ratings, player valuations, and auction awards are algorithmic estimates for analytical benchmarking and do not represent official tournament outcomes.
+          Ratings and awards are estimates based on this mock auction.
         </p>
       </div>
 
@@ -185,29 +184,29 @@ export default function AnalyticsAndReportsPage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
-            <BarChart3 className="w-7 h-7 text-emerald-400" /> Post-Auction Analytics &amp; Reports
+            <BarChart3 className="w-7 h-7 text-emerald-400" /> Auction analytics
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Section 12: In-depth franchise comparisons, squad depth meters, visual charts, and auction honors.
+            Compare squad depth, spending and player prices.
           </p>
         </div>
 
         {/* Quick Export Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => exportAuctionToExcel(franchises, players, eventLogs, "PSL_Mock_Auction_Report")}
+            onClick={async () => (await import("@/lib/export")).exportAuctionToExcel(franchises, players, eventLogs, "PSL_Mock_Auction_Report")}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider transition-colors shadow-lg shadow-emerald-600/20"
           >
             <FileSpreadsheet className="w-4 h-4" /> Excel (.xlsx)
           </button>
           <button
-            onClick={() => exportAuctionToCSV(players)}
+            onClick={async () => (await import("@/lib/export")).exportAuctionToCSV(players)}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs uppercase tracking-wider transition-colors border border-slate-700"
           >
             <Download className="w-4 h-4 text-emerald-400" /> CSV
           </button>
           <button
-            onClick={() => generateAuctionPDF(franchises, players, "PSL_Mock_Auction_Report")}
+            onClick={async () => (await import("@/lib/export")).generateAuctionPDF(franchises, players, "PSL_Mock_Auction_Report")}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-colors shadow"
           >
             <FileText className="w-4 h-4" /> PDF Report
@@ -250,7 +249,7 @@ export default function AnalyticsAndReportsPage() {
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <Trophy className="w-6 h-6 text-amber-400" />
-          <h2 className="text-xl font-black text-white tracking-tight">HBL PSL 12 Official Mock Auction Honors &amp; Awards</h2>
+          <h2 className="text-xl font-black text-white tracking-tight">Auction awards</h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

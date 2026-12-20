@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
-import { exportAuctionToExcel, exportAuctionToCSV, generateAuctionPDF } from "@/lib/export";
 import { formatPKR } from "@/lib/rules";
 import {
   FileText,
@@ -43,29 +42,29 @@ export default function ReportsAndExportPage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
-            <FileText className="w-7 h-7 text-emerald-400" /> Final Reports & Audit Logs
+            <FileText className="w-7 h-7 text-emerald-400" /> Auction reports
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            FR-21, FR-22: Export official tournament squads, financial ledgers, and comprehensive timestamped activity logs.
+            Download squads, budgets and the auction history.
           </p>
         </div>
 
         {/* Export Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => exportAuctionToExcel(franchises, players, eventLogs, "PSL12_Mock_Auction_Report")}
+            onClick={async () => (await import("@/lib/export")).exportAuctionToExcel(franchises, players, eventLogs, "PSL12_Mock_Auction_Report")}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider transition-colors shadow-lg shadow-emerald-600/20"
           >
             <FileSpreadsheet className="w-4 h-4" /> Export Excel (.xlsx)
           </button>
           <button
-            onClick={() => exportAuctionToCSV(players)}
+            onClick={async () => (await import("@/lib/export")).exportAuctionToCSV(players)}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs uppercase tracking-wider transition-colors border border-slate-700"
           >
             <Download className="w-4 h-4 text-emerald-400" /> Export CSV
           </button>
           <button
-            onClick={() => generateAuctionPDF(franchises, players, "PSL12_Official_Mock_Auction_Report")}
+            onClick={async () => (await import("@/lib/export")).generateAuctionPDF(franchises, players, "PSL12_Official_Mock_Auction_Report")}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-colors shadow"
           >
             <FileText className="w-4 h-4" /> Download PDF
@@ -85,7 +84,7 @@ export default function ReportsAndExportPage() {
           <p className="text-2xl font-black text-emerald-400 mt-1">
             {players.filter((p) => p.status === "sold" || p.status === "retained" || p.status === "direct_signing").length}
           </p>
-          <span className="text-xs text-slate-500 mt-1 block">Ready for official PSL 12 season</span>
+          <span className="text-xs text-slate-500 mt-1 block">Players signed in this auction</span>
         </div>
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-sm">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Capital Deployed</span>

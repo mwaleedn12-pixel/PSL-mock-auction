@@ -4,6 +4,10 @@ BEGIN;
 INSERT INTO auth.users(id,email_confirmed_at,raw_user_meta_data)
 SELECT ('00000000-0000-0000-0000-' || lpad(i::text,12,'0'))::uuid, now(), '{"account_type":"auctioneer"}'
 FROM generate_series(1,4) i;
+-- Simulate an owner with a server-issued anonymous identity and no email.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS is_anonymous boolean DEFAULT false;
+UPDATE auth.users SET is_anonymous=true,email_confirmed_at=NULL
+WHERE id='00000000-0000-0000-0000-000000000002';
 INSERT INTO public.psl_user_roles(user_id,role,display_name)
 VALUES ('00000000-0000-0000-0000-000000000001','admin','Test auctioneer');
 

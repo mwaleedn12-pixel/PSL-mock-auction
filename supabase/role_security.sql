@@ -205,8 +205,10 @@ AS $$
 DECLARE v_invite public.psl_franchise_invites%ROWTYPE; v_user UUID := auth.uid();
 BEGIN
   IF v_user IS NULL THEN RAISE EXCEPTION 'Sign in before claiming a franchise'; END IF;
-  IF NOT EXISTS (SELECT FROM auth.users WHERE id = v_user AND email_confirmed_at IS NOT NULL) THEN
-    RAISE EXCEPTION 'Confirm your email first';
+  -- Guest identities have no email. The one-time invitation below grants the team role.
+  IF NOT EXISTS (SELECT FROM auth.users u WHERE u.id = v_user AND
+      (u.email_confirmed_at IS NOT NULL OR (to_jsonb(u)->>'is_anonymous')::boolean IS TRUE)) THEN
+    RAISE EXCEPTION 'A guest session or confirmed account is required';
   END IF;
   IF length(trim(coalesce(p_display_name, ''))) NOT BETWEEN 2 AND 60 THEN RAISE EXCEPTION 'Enter your name'; END IF;
   IF EXISTS (SELECT 1 FROM public.psl_user_roles WHERE user_id = v_user) THEN RAISE EXCEPTION 'This account already has a role'; END IF;

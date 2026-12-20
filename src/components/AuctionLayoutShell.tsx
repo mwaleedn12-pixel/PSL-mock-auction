@@ -1,57 +1,80 @@
 "use client";
-
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import { Navbar } from "./Navbar";
+import { Access } from "./Access";
 
-export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { themeMode, role, authenticatedFranchiseId } = useAuction();
-  const pathname = usePathname();
-  const isDark = themeMode === "broadcast_dark" || ["/squads","/analytics","/trade","/reports","/reset-password"].includes(pathname);
-
-  // Landing page gets fullscreen treatment — no navbar/footer
-  const restricted = (pathname === "/import" && role !== "admin") ||
-    (pathname === "/trade" && role === "spectator");
-  const isLandingPage = pathname === "/";
-
-  if (isLandingPage) {
-    return <>{children}</>;
-  }
-
+function ViewerGate({ children }: { children: React.ReactNode }) {
+  const { settings } = useAuction();
+  const [checked, setChecked] = useState<{ code: string; allowed: boolean; invalid: boolean }>();
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const direct = q.has("room") || q.has("role");
+    const code = direct ? q.get("room") : sessionStorage.getItem("psl.viewer");
+    const allowed = !!code && code === settings.roomCode;
+    if (allowed) sessionStorage.setItem("psl.viewer", code);
+    else sessionStorage.removeItem("psl.viewer");
+    setChecked({ code: settings.roomCode, allowed, invalid: direct && !allowed });
+  }, [settings.roomCode]);
+  if (!checked || checked.code !== settings.roomCode) return null;
+  if (checked.allowed) return <>{children}</>;
   return (
-    <div
-      className={`min-h-screen flex flex-col transition-colors duration-300 selection:bg-emerald-500 selection:text-white ${
-        isDark ? "bg-[#070b14] text-slate-100" : "bg-slate-50 text-slate-900"
-      }`}
-      style={{
-        backgroundImage: isDark
-          ? "radial-gradient(at 0% 0%, rgba(0, 168, 89, 0.15) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.12) 0px, transparent 50%), radial-gradient(at 50% 100%, rgba(0, 168, 89, 0.1) 0px, transparent 60%)"
-          : "radial-gradient(at 0% 0%, rgba(0, 168, 89, 0.08) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.06) 0px, transparent 50%), radial-gradient(at 50% 100%, rgba(0, 168, 89, 0.05) 0px, transparent 60%)",
-        backgroundAttachment: "fixed",
-      }}
-    >
-      <Navbar />
-      <main key={role + authenticatedFranchiseId} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
-        {restricted ? (
-          <div className="mx-auto my-12 max-w-md text-center space-y-3">
-            <h1 className="font-bold text-xl">{pathname === "/import" ? "Auctioneer access required" : "Team owner or auctioneer access required"}</h1>
-            <a className="underline" href="/auction">Back to auction</a>
-          </div>
-        ) : children}
+    <>
+      <Navbar entry />
+      <main className="px-4">
+        {checked.invalid && (
+          <p className="form-feedback max-w-md mx-auto mt-5" role="alert">
+            This viewer link is invalid. Enter the current code.
+          </p>
+        )}
+        <Access viewer />
       </main>
-      <footer
-        className={`border-t py-4 text-center text-xs shadow-inner transition-colors ${
-          isDark ? "border-slate-800/80 bg-slate-950/80 text-slate-400" : "border-slate-200 bg-white text-slate-500"
-        }`}
+    </>
+  );
+}
+
+export function AuctionLayoutShell({ children }: { children: React.ReactNode }) {
+  const { themeMode, role, authenticatedFranchiseId } = useAuction();
+  const path = usePathname();
+  const entry =
+    ["/join", "/watch", "/reset-password"].includes(path) || (path === "/admin" && role !== "admin");
+  const restricted =
+    (path === "/import" && role !== "admin") || (path === "/trade" && role === "spectator");
+  const content = (
+    <>
+      <Navbar entry={entry} />
+      <main
+        key={role + authenticatedFranchiseId}
+        className={
+          "max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 " +
+          (["/squads", "/analytics", "/reports", "/trade", "/franchise", "/reset-password"].includes(path)
+            ? "room-content"
+            : "")
+        }
       >
-        <p className={`font-bold ${isDark ? "text-slate-300" : "text-slate-700"}`}>
-          HBL PSL 12 Live Mock Auction Arena
-        </p>
-        <p className={`text-[11px] mt-0.5 ${isDark ? "text-slate-500" : "text-slate-400"}`}>
-          Community simulator · All bids in PKR
-        </p>
-      </footer>
+        {restricted ? (
+          <div className="panel text-center">
+            <h1>Access restricted</h1>
+            <a className="text-link" href="/auction">
+              Back to auction
+            </a>
+          </div>
+        ) : (
+          children
+        )}
+      </main>
+    </>
+  );
+  return (
+    <div className="platform" data-theme={themeMode === "broadcast_dark" ? "dark" : "light"}>
+      {path === "/" ? (
+        children
+      ) : entry || role !== "spectator" ? (
+        content
+      ) : (
+        <ViewerGate>{content}</ViewerGate>
+      )}
     </div>
   );
-};
+}

@@ -7,7 +7,7 @@ export function Portrait({ player, size = 52 }: { player: Player; size?: number 
   const url = player.profileSource && player.photoUrl;
   return (
     <span
-      className="rounded-2xl overflow-hidden inline-grid shrink-0 place-items-center bg-[#dcf3eb] font-black text-[#06564c]"
+      role="img" aria-label={player.name} className="rounded-2xl overflow-hidden inline-grid shrink-0 place-items-center bg-[#dcf3eb] font-black text-[#06564c]"
       style={{ height: size, width: size, fontSize: size * 0.34 }}
     >
       {url && failed !== url ? (

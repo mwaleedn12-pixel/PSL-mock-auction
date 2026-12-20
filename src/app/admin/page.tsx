@@ -3,38 +3,46 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuction } from "@/context/AuctionContext";
 import { Access } from "@/components/Access";
-import { FranchiseLogo } from "@/components/FranchiseLogo";
+import { Invitations } from "@/components/Invitations";
 import { RoomControls } from "@/components/RoomControls";
 import { Unsold } from "@/components/Unsold";
 
-import { isSupabaseConfigured } from "@/lib/supabase";
 import { Psl11RetentionManager } from "@/components/Psl11RetentionManager";
 import type { AuctionSettings } from "@/types/auction";
 
 export default function Admin() {
   const a = useAuction();
-  const [tab, setTab] = useState("Setup");
-
-  const [invite, setInvite] = useState("");
-  const [message, setMessage] = useState("");
+  const tabs = ["Rules", "Player pool", "Retentions", "Invitations", "Go live"];
+  const [tab, select] = useState(a.auctionStatus === "Ready" ? "Rules" : "Go live");
+  const [dirty, setDirty] = useState(false);
+  function setTab(next: string) {
+    if (next === tab) return;
+    if (dirty && !confirm("Leave without saving your rules?")) return;
+    setDirty(false);
+    select(next);
+  }
   if (a.role !== "admin") return <Access admin />;
   const ready = a.auctionStatus === "Ready";
 
   const queue = a.players.filter((p) => p.status === "upcoming");
-  const viewer =
-    location.origin + "/auction?role=spectator&room=" + encodeURIComponent(a.settings.roomCode);
   return (
     <div className="desk space-y-5">
       <section className="darkpanel flex flex-wrap gap-5 justify-between items-center">
         <div>
-          <div className="eyebrow text-[#c5fa55]">Admin &nbsp; / &nbsp; {a.auctionStatus}</div>
+          <div className="eyebrow text-[#b1ceff]">Admin &nbsp; / &nbsp; {a.auctionStatus}</div>
           <h1 className="mt-2">{a.settings.name}</h1>
           <p className="mt-2 text-teal-100">
             {queue.length} to auction · {a.settings.defaultTimerSeconds}s per player ·{" "}
             {a.settings.playerOccurrenceOrder} order
           </p>
         </div>
-        <Link className="lime" href="/auction">
+        <Link
+          className="lime"
+          href="/auction"
+          onClick={(e) => {
+            if (dirty && !confirm("Leave without saving your rules?")) e.preventDefault();
+          }}
+        >
           Open live table →
         </Link>
       </section>
@@ -54,31 +62,42 @@ export default function Admin() {
         </Link>
       )}
       <Unsold />
-      <section className="panel flex gap-4 justify-between items-center flex-wrap">
-        <div>
-          <h2>
-            {ready
-              ? "Start auction"
-              : a.auctionStatus === "Completed"
-                ? "Auction finished"
-                : "Auction clock"}
-          </h2>
-          {ready && (
-            <p className="muted mt-1">
-              Save settings first. Choose a local time to schedule or leave it blank to start now.
-            </p>
-          )}
-        </div>
-        {a.auctionStatus !== "Completed" && <RoomControls />}
-      </section>
-      <div className="tabbar">
-        {["Setup", "Player pool", "Retentions", "Invitations"].map((t) => (
-          <button aria-pressed={tab === t} key={t} onClick={() => setTab(t)}>
-            {t}
+      <div className="tabbar setup-tabs">
+        {tabs.map((t, i) => (
+          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+            {i + 1}. {t}
           </button>
         ))}
       </div>
-      {tab === "Setup" && <Settings />}
+      {tab === "Go live" && (
+        <section className="panel flex gap-4 justify-between items-center flex-wrap">
+          <div>
+            <h2>
+              {ready
+                ? "Start auction"
+                : a.auctionStatus === "Completed"
+                  ? "Auction finished"
+                  : "Auction clock"}
+            </h2>
+            {ready && (
+              <p className="muted mt-1">
+                {a.franchises.filter((f) => f.isClaimed).length} of {a.franchises.length} owners joined.
+                Choose a local start time or leave it blank to start now.
+              </p>
+            )}
+          </div>
+          {a.auctionStatus !== "Completed" && <RoomControls />}
+        </section>
+      )}
+      {tab === "Rules" && (
+        <Settings
+          onDirty={setDirty}
+          next={() => {
+            setDirty(false);
+            select("Player pool");
+          }}
+        />
+      )}
       {tab === "Player pool" && (
         <section className="panel space-y-4">
           <h2>Player pool</h2>
@@ -143,64 +162,20 @@ export default function Admin() {
         </section>
       )}
       {tab === "Retentions" && <Psl11RetentionManager />}
-      {tab === "Invitations" && (
-        <section className="panel space-y-4">
-          <h2>Viewer link</h2>
-          <p>
-            Read-only room · Code <b>{a.settings.roomCode}</b>
-          </p>
-          <input
-            readOnly
-            aria-label="Viewer link"
-            className="field"
-            value={viewer}
-            onFocus={(e) => e.target.select()}
-          />
-          <h2>Franchise invitations</h2>
-          {!isSupabaseConfigured() ? (
-            <p className="muted">
-              Private codes require Supabase. To test bidding locally, open{" "}
-              <a className="underline" href="/join" target="_blank" rel="noreferrer">
-                owner access in another tab
-              </a>
-              .
-            </p>
-          ) : (
-            <>
-              <p className="muted">
-                Each private link can be used once within 72 hours. Creating a new link replaces the
-                previous code for that team.
-              </p>
-              {message && <p role="status">{message}</p>}
-              {invite && (
-                <input
-                  className="field"
-                  aria-label="Private link"
-                  readOnly
-                  value={invite}
-                  onFocus={(e) => e.target.select()}
-                />
-              )}
-              {a.franchises.map((f) => (
-                <div key={f.id} className="flex items-center gap-3 border-b pb-3">
-                  <FranchiseLogo franchise={f} size={34} />
-                  <b>{f.name}</b>
-                  <button
-                    className="quiet ml-auto"
-                    disabled={f.isClaimed}
-                    onClick={async () => {
-                      const r = await a.issueFranchiseInvite(f.id);
-                      setMessage(r.code ? f.name + " · " + r.code : r.message);
-                      setInvite(r.code ? location.origin + "/join?team=" + f.id + "#invite=" + r.code : "");
-                    }}
-                  >
-                    {f.isClaimed ? "Joined" : "Create link"}
-                  </button>
-                </div>
-              ))}
-            </>
+      <div hidden={tab !== "Invitations"}>
+        <Invitations />
+      </div>
+      {tab !== "Rules" && (
+        <div className="flex justify-between gap-3">
+          <button className="quiet" onClick={() => setTab(tabs[tabs.indexOf(tab) - 1])}>
+            ← Back
+          </button>
+          {tab !== "Go live" && (
+            <button className="action" onClick={() => setTab(tabs[tabs.indexOf(tab) + 1])}>
+              Next · {tabs[tabs.indexOf(tab) + 1]} →
+            </button>
           )}
-        </section>
+        </div>
       )}
       {(ready || a.auctionStatus === "Completed") && (
         <details className="panel">
@@ -214,7 +189,7 @@ export default function Admin() {
             onClick={() => {
               if (confirm("Reset this auction for all participants?")) {
                 a.resetAuction();
-                setTab("Setup");
+                setTab("Rules");
               }
             }}
           >
@@ -226,7 +201,7 @@ export default function Admin() {
   );
 }
 
-function Settings() {
+function Settings({ onDirty, next }: { onDirty: (dirty: boolean) => void; next: () => void }) {
   const { settings, updateSettings, auctionStatus } = useAuction();
   const [draft, set] = useState<AuctionSettings>({
     ...settings,
@@ -245,6 +220,7 @@ function Settings() {
   );
   function change<K extends keyof AuctionSettings>(key: K, value: AuctionSettings[K]) {
     notice("Unsaved changes");
+    onDirty(true);
     set({ ...draft, [key]: value });
   }
   const number = (key: keyof AuctionSettings, title: string, min = 0, max = 100) => (
@@ -267,7 +243,11 @@ function Settings() {
       className="panel"
       onSubmit={(e) => {
         e.preventDefault();
-        if (updateSettings(draft)) notice("Settings applied");
+        if (updateSettings(draft)) {
+          notice("Settings applied");
+          onDirty(false);
+          if ((e.nativeEvent as SubmitEvent).submitter?.id === "continue") next();
+        }
       }}
     >
       <fieldset className="space-y-5" disabled={auctionStatus !== "Ready"}>
@@ -298,7 +278,10 @@ function Settings() {
               className="field"
               value={draft.playerOccurrenceOrder}
               onChange={(e) =>
-                change("playerOccurrenceOrder", e.target.value as AuctionSettings["playerOccurrenceOrder"])
+                change(
+                  "playerOccurrenceOrder",
+                  e.target.value as AuctionSettings["playerOccurrenceOrder"],
+                )
               }
             >
               <option value="sequential">List order</option>
@@ -365,7 +348,10 @@ function Settings() {
           </label>
           {number("unsoldDiscountPercent", "Base price discount (%)", 0, 50)}
         </div>
-        <button type="submit" className="action">
+        <button type="submit" id="continue" className="action">
+          Save &amp; continue →
+        </button>{" "}
+        <button type="submit" className="quiet">
           Save settings
         </button>{" "}
         <span role="status" className="muted">

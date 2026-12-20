@@ -6,7 +6,9 @@ A Next.js and Supabase mock auction for eight franchises. Each installation host
 
 Use Node 22 or 24, then run `npm ci` and `npm run dev`. Open [the home page](http://localhost:3000).
 
-Without Supabase the app opens a demo. Select **Admin → Open demo admin**, and open **Franchise owner** or **Viewer** in separate tabs in the same browser. The demo uses local storage and needs its admin tab for automatic advancement. Demo identities are for local testing only.
+Without Supabase the app opens a local practice room. Open **Admin login** and create a demo admin using test credentials. Only the admin signs in. Follow **Rules → Player pool → Retentions → Invitations → Go live**. On the invitation step, generate a link for a franchise and use **Test in new tab** to try the owner and viewer screens separately. Keep the admin tab open for automatic advancement.
+
+This demo shares room data only across tabs of the same browser profile. Access checks use browser storage and provide no production security. Keep the owner tab open after using the single-use invitation. Reloading preserves the tab session. Use a fresh browser profile for another clean demo.
 
 ## Shared auction
 
@@ -15,8 +17,8 @@ Without Supabase the app opens a demo. Select **Admin → Open demo admin**, and
 3. Copy [.env.example](.env.example) to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` locally and in the deployment environment. Rebuild with `npm run build`. Keep service keys out of the client. Allow the deployed `/reset-password` URL in Supabase Auth redirect settings.
 4. Sign up under **Admin**, then confirm the email. The project owner must replace the example email in [approve_auctioneer.sql](supabase/approve_auctioneer.sql) and run it once per trusted admin. Legacy unapproved admins also need approval.
 5. The admin can set the timer, late-bid window, order, quotas, purse, trading windows, retentions and unsold round. Save setup changes before starting. Local scheduled time is stored as UTC. Only one shuffled queue is created. The shared room stores the active lot ID, deadline, bids, results, balances and RTM stage.
-6. Under **Invitations**, share each team link privately. One code is valid for 72 hours and one claim. Reissuing invalidates the previous code. Owners confirm their email when required, then sign in and claim the invitation. Existing owners sign in directly.
-7. The viewer link and code locate the public read-only room. Anyone with the public room address can watch. Owner wishlists and participant chat are separate from public data. Trade proposals and notes belong to the public room.
+6. Under **Invitations**, share each team link privately. One code is valid for 72 hours and one claim. Reissuing invalidates the previous code. Enable anonymous sign-ins for guest owners and apply the updated role migration. The owner enters a display name. An anonymous identity and the valid invite bind that browser to one franchise. Preserve its session. **Email invite** opens a draft in the default mail application for the admin to review and send.
+7. The viewer link and code locate the public read-only room. The viewer code gates navigation in the UI. Public auction data remains readable through the database API. Owner wishlists and participant chat are separate from public data. Trade proposals and notes belong to the public room.
 
 ## Players and retention
 
@@ -37,3 +39,6 @@ After completion the admin can bring back all unsold players, review owner nomin
 ## Checks
 
 Run `npm run build`, `node tests/profile.cjs` and `node tests/roster.cjs`. Run [roles.sql](tests/roles.sql) and [clock.sql](tests/clock.sql) as an administrator on an **empty disposable test database** after both base migrations, with Cron disabled. They use temporary identities and rolled-back fixtures.
+
+
+For the full browser workflow, start a clean demo build on localhost. With `playwright-core` installed in the test environment and `CHROME_BIN` pointing to Chromium, run `node tests/flow.cjs`. Set `PORT` if the server uses a port other than 3000. This opens a temporary browser context with an admin, two owners and two viewers. It checks private invite reuse, role controls, bid synchronization, both RTM outcomes and the mobile layout.

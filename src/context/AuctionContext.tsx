@@ -28,6 +28,8 @@ import {
   isSupabaseConfigured,
   DEFAULT_ROOM_ID,
 } from "@/lib/supabase";
+import { demoLogin, makeDemoInvite, redeemDemoInvite } from "@/lib/demo";
+import { usePathname } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 
 type RoomRow = { state: Record<string, unknown>; revision: number };
@@ -47,7 +49,7 @@ interface AuctionContextType {
   clockOffset: number;
   nominations: Record<string,string[]>;
   nominate: (id: string, selected: boolean) => void;
-  demoHost: () => void;
+  demoHost: (email:string, password:string, signup:boolean) => Promise<string>;
   schedule: (iso: string) => void;
   cancelSchedule: () => void;
   setPool: (list: Player[]) => void;
@@ -55,9 +57,9 @@ interface AuctionContextType {
   role: UserRole;
   authenticatedFranchiseId: string | null;
   activeFranchise: Franchise | undefined;
-  loginWithAccount: (email: string, password: string, expectedRole: "admin" | "team_owner") => Promise<{ success: boolean; message: string }>;
+  loginWithAccount: (email: string, password: string, expectedRole: "admin") => Promise<{ success: boolean; message: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
-  registerTeamOwner: (email: string, password: string, name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
+  joinTeam: (name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
   issueFranchiseInvite: (franchiseId: string) => Promise<{ success: boolean; code?: string; message: string }>;
   logoutToSpectator: () => void;
 
@@ -125,7 +127,7 @@ interface AuctionContextType {
   isCloudConnected: boolean;
 
   // First-Come-First-Serve Team Selection & Owner Identity
-  claimFranchise: (franchiseId: string, ownerName: string) => { success: boolean; message: string };
+
 
   // Real-time Chat Channels
   messages: AuctionMessage[];
@@ -216,7 +218,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [rtmState, setRtmState] = useState<RtmState | null>(null);
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-  const [themeMode, setThemeMode] = useState<"broadcast_dark" | "stadium_light">("stadium_light");
+  const path = usePathname();
+  const [themeMode, setThemeMode] = useState<"broadcast_dark" | "stadium_light">("broadcast_dark");
+  useEffect(() => { if (localStorage.getItem("psl.theme") === "stadium_light") setThemeMode("stadium_light"); }, []);
   const [announcementOverlay, setAnnouncementOverlay] = useState<{
     type: "sold" | "unsold";
     player: Player;
@@ -225,7 +229,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   } | null>(null);
 
   const toggleThemeMode = () => {
-    setThemeMode((prev) => (prev === "broadcast_dark" ? "stadium_light" : "broadcast_dark"));
+    const next = themeMode === "broadcast_dark" ? "stadium_light" : "broadcast_dark";
+    setThemeMode(next);
+    localStorage.setItem("psl.theme",next);
   };
 
   const dismissAnnouncementOverlay = () => {
@@ -403,7 +409,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       .select("role, franchise_id, display_name").eq("user_id", user.id).maybeSingle();
     if (version !== authVersion.current) return { success: false, message: "Session changed." };
     setAuthReady(true);
-    if (error || (expected && expected !== profile?.role && (profile || expected === "admin"))) {
+    if (error || (expected && expected !== profile?.role)) {
       await client.auth.signOut({ scope: "local" });
       return { success: false, message: error?.message || "This account is not assigned to that role." };
     }
@@ -416,7 +422,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setAuthenticatedFranchiseId(profile.franchise_id);
       setRole("team_owner");
     } else {
-      return { success: false, message: "Account signed in. Select your team and enter its invitation." };
+      return { success: false, message: "No role assigned. Ask the host for an invitation." };
     }
     return { success: true, message: "Signed in." };
   }, [clearIdentity]);
@@ -427,7 +433,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) applySyncedState(JSON.parse(saved));
         const demoTeam = sessionStorage.getItem(AUTH_SESSION_KEY);
-        if (new URLSearchParams(location.search).get("role") === "spectator") {
+        if (new URLSearchParams(location.search).get("role") === "spectator" || (location.pathname==="/join" && location.hash.includes("invite="))) {
           sessionStorage.removeItem(AUTH_SESSION_KEY);
         } else if (demoTeam === "demo-host") {
           setRole("admin");
@@ -579,7 +585,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     ? franchises.find((f) => f.id === authenticatedFranchiseId)
     : undefined;
 
-  const loginWithAccount = async (email: string, password: string, expectedRole: "admin" | "team_owner") => {
+  const loginWithAccount = async (email: string, password: string, expectedRole: "admin") => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Secure accounts require Supabase to be configured." };
     preview.current = false;
@@ -593,40 +599,39 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  const registerTeamOwner = async (email: string, password: string, name: string, inviteCode: string, expectedFranchiseId: string) => {
-    const client = getSupabase();
-    if (!client) return { success: false, message: "Secure team registration requires Supabase to be configured." };
-    const { data: sessionData } = await client.auth.getSession();
-    if (sessionData.session && sessionData.session.user.email?.toLowerCase() !== email.trim().toLowerCase()) {
-      return { success: false, message: "Sign in with the same email address used for this owner account." };
+  const joinTeam = async (name: string, inviteCode: string, team: string) => {
+    const code = inviteCode.trim().toUpperCase();
+    if (role !== "spectator" || !franchises.some(f => f.id === team && !f.isClaimed)
+        || !/^[A-F0-9]{36}$/.test(code) || name.trim().length < 2 || name.trim().length > 60)
+      return {success:false,message:"Check your name, team and private invitation."};
+    if (!cloud) {
+      if (!redeemDemoInvite(team,code)) return {success:false,message:"Invalid, used or expired invitation. Ask the admin for a new link."};
+      return claimFranchise(team,name.trim());
     }
-    if (role !== "spectator") return { success: false, message: "Sign out before joining another team." };
-    if (!sessionData.session) {
-      if (password.length < 10) return { success: false, message: "Use at least 10 characters." };
-      const { data, error } = await client.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { data: { display_name: name.trim() } },
-      });
-      if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
-      if (!data.session) return { success: false, message: "Confirm your email, then sign in here and claim this invitation." };
-    }
-    const { data: franchiseId, error: claimError } = await client.rpc("psl_claim_franchise", {
-      p_code: inviteCode.trim().toUpperCase(),
-      p_display_name: name.trim(),
-      p_franchise_id: expectedFranchiseId,
-    });
-    if (claimError || !franchiseId) {
-      return { success: false, message: claimError?.message || "This invitation could not be claimed." };
-    }
-    const { data: { session } } = await client.auth.getSession();
-    await refreshRoom();
-    return restoreRole(session?.user || null, "team_owner");
+    const client = getSupabase()!;
+    signingIn.current = true;
+    preview.current = false;
+    try {
+      const {data} = await client.auth.getSession();
+      let user = data.session?.user;
+      if(user && !user.is_anonymous) return {success:false,message:"Sign out of the admin account before using an invitation."};
+      if (!user) {
+        const guest = await client.auth.signInAnonymously();
+        if(guest.error || !guest.data.user) return {success:false,message:"Guest access is unavailable. Ask the admin to enable anonymous sign-ins."};
+        user = guest.data.user;
+      }
+      const result = await client.rpc("psl_claim_franchise", {p_code:code,p_display_name:name.trim(),p_franchise_id:team});
+      if(result.error || result.data!==team) return {success:false,message:result.error?.message || "Invalid or expired invitation."};
+      await refreshRoom();
+      return await restoreRole(user,"team_owner");
+    } finally { signingIn.current = false; }
   };
 
   const issueFranchiseInvite = async (franchiseId: string) => {
-    const client = getSupabase();
-    if (!client || role !== "admin") return { success: false, message: "Auctioneer access required." };
+    if (role !== "admin" || !franchises.some(f => f.id === franchiseId && !f.isClaimed))
+      return { success: false, message: "Choose an unclaimed team as admin." };
+    if(!cloud) return {success:true,code:makeDemoInvite(franchiseId),message:"Invitation ready."};
+    const client = getSupabase()!;
     const { data, error } = await client.rpc("psl_issue_franchise_invite", {
       p_franchise_id: franchiseId,
       p_hours: 72,
@@ -661,10 +666,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: true, message: "If this email has an account, a password reset link is on its way." };
   };
 
-  const demoHost = () => {
-    if (cloud || role !== "spectator") return;
+  const demoHost = async (email:string,password:string,signup:boolean) => {
+    if (cloud || role !== "spectator") return "Demo login unavailable.";
+    const error = await demoLogin(email,password,signup);
+    if(error) return error;
     sessionStorage.setItem(AUTH_SESSION_KEY, "demo-host");
     setRole("admin");
+    return "";
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
@@ -673,7 +681,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     const f = franchises.find((t) => t.id === franchiseId);
     if (!f) return { success: false, message: "Franchise not found." };
-    if (f.isClaimed && f.ownerName && f.ownerName.toLowerCase() !== ownerName.toLowerCase()) {
+    if (f.isClaimed) {
       return { success: false, message: `${f.name} is already claimed by ${f.ownerName}!` };
     }
 
@@ -940,11 +948,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         amount: soldPrice,
       });
       soundEngine.playGavelHammerSound();
-      soundEngine.playSoldFanfare();
-      soundEngine.speakAnnouncement(
-        `Sold! ${playerToSell.name} sold to ${winningTeam?.name || soldToFranchiseId} for PKR ${(soldPrice / 10000000).toFixed(2)} Crore!`
-      );
-
       markChanged();
     },
     [role, franchises, players, goToNextPlayer, markChanged]
@@ -1118,6 +1121,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     franchiseId: action === "raise" ? rtmState?.highestBidderFranchiseId : rtmState?.originalFranchiseId, stage: rtmState?.stage, playerId: rtmState?.playerId, amount,
   });
 
+  // In the browser demo the owner sends a decision. Only the admin tab
+  // finalizes the sale, debits the purse and advances the shared queue.
+  const finishDemoRtm = (decision:"match"|"decline") => {
+    if (!rtmState || rtmState.decision) return;
+    setRtmState({...rtmState, decision});
+    markChanged();
+  };
+
   // RTM Action Handlers
   const exerciseRtm = () => {
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
@@ -1148,6 +1159,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
     if (cloud) { void rtmAction("decline"); return; }
+    if (role === "team_owner") return finishDemoRtm("decline");
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined RTM for ${currentPlayer?.name}. Selling to ${rtmState.highestBidderFranchiseName}.`,
@@ -1163,12 +1175,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const submitRtmRaise = async (newAmount: number): Promise<ActionResult> => {
-    if (!rtmState || rtmState.stage !== "awaiting_raise") {
+    if (!rtmState || rtmState.stage !== "awaiting_raise" || rtmState.decision) {
       return { success: false, message: "RTM is not awaiting a revised bid." };
     }
     const bidder = franchises.find(f => f.id === rtmState.highestBidderFranchiseId);
     if (!bidder || !currentPlayer || !canActFor(bidder.id)) return { success: false, message: "Highest bidder required." };
-    if (newAmount <= rtmState.initialBidAmount) return { success: false, message: "Enter a higher final price." };
+    if (!Number.isSafeInteger(newAmount) || newAmount <= rtmState.initialBidAmount) return { success: false, message: "Enter a higher final price." };
     const check = validateBid(newAmount, currentPlayer, bidder, null, players, settings.minSquadSize, settings.maxSquadSize, 6000000, settings);
     if (!check.valid) return { success: false, message: check.reason! };
     if (cloud) return rtmAction("raise", newAmount);
@@ -1208,6 +1220,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setSyncError("This franchise cannot afford the revised bid.");
         return;
       }
+      if (role === "team_owner") return finishDemoRtm("match");
       completePlayerSale(current, original.id, rtmState.revisedBidAmount, true);
     }
   };
@@ -1216,6 +1229,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
     if (cloud) { void rtmAction("decline"); return; }
+    if (role === "team_owner") return finishDemoRtm("decline");
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined to match PKR ${(rtmState.revisedBidAmount / 10000000).toFixed(2)} Cr. Sold to ${rtmState.highestBidderFranchiseName}!`,
@@ -2286,7 +2300,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         activeFranchise,
         loginWithAccount,
         sendPasswordReset,
-        registerTeamOwner,
+        joinTeam,
         issueFranchiseInvite,
         logoutToSpectator,
         rulePreset,
@@ -2342,7 +2356,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleBotBidding,
         botBiddingEnabled: Boolean(settings.botBiddingEnabled),
         isCloudConnected,
-        claimFranchise,
+
         messages: role === "spectator" ? messages.filter(m => m.channel === "spectators") : messages,
         sendMessage,
         deleteMessage,
@@ -2359,7 +2373,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           {syncError} <button className="ml-3 underline" onClick={() => setSyncError("")}>Dismiss</button>
         </div>
       )}
-      {authReady && roomReady ? children : (
+      {path === "/" || (authReady && roomReady) ? children : (
         <div className="p-6 text-center">
           {syncError ? <button onClick={() => window.location.reload()}>Retry connection</button> : "Loading auction…"}
         </div>
