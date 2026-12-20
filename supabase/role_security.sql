@@ -46,6 +46,24 @@ CREATE OR REPLACE FUNCTION public.psl_is_auctioneer()
 RETURNS BOOLEAN LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$ SELECT COALESCE(public.psl_my_role() = 'admin', FALSE) $$;
 
+-- Keep images out of Realtime room messages. Only approved hosts can publish profiles.
+CREATE TABLE IF NOT EXISTS public.psl_profiles (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source text UNIQUE NOT NULL CHECK (source ~ '^https://www[.]ipl[.]com/player/[a-z0-9-]+$'),
+  name text NOT NULL, country text NOT NULL, checked_at timestamptz NOT NULL DEFAULT now(),
+  stats jsonb, photo_base64 text CHECK (length(photo_base64) <= 1400000),
+  photo_mime text CHECK (photo_mime IN ('image/jpeg','image/png','image/webp'))
+);
+ALTER TABLE public.psl_profiles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.psl_profiles FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.psl_profiles TO anon,authenticated;
+GRANT INSERT,UPDATE ON public.psl_profiles TO authenticated;
+DROP POLICY IF EXISTS "Read player profiles" ON public.psl_profiles;
+CREATE POLICY "Read player profiles" ON public.psl_profiles FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Publish player profiles" ON public.psl_profiles;
+CREATE POLICY "Publish player profiles" ON public.psl_profiles FOR ALL TO authenticated
+  USING (public.psl_is_auctioneer()) WITH CHECK (public.psl_is_auctioneer());
+
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_rooms" ON public.psl_auction_rooms;
 DROP POLICY IF EXISTS "Allow public insert/update to psl_auction_rooms" ON public.psl_auction_rooms;
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_bids" ON public.psl_auction_bids;
@@ -244,6 +262,11 @@ BEGIN
       FROM jsonb_array_elements(p_state->'franchises') WITH ORDINALITY AS a(f,ord)
       LEFT JOIN public.psl_user_roles r ON r.franchise_id = f->>'id')
   );
+  IF p_state->>'auctionStatus' = 'Scheduled' AND
+      (nullif(p_state#>>'{settings,scheduledStartTime}','')::timestamptz IS NULL OR
+       NOT EXISTS(SELECT FROM jsonb_array_elements(p_state->'players') p WHERE p->>'status'='upcoming')) THEN
+    RAISE EXCEPTION 'Choose a start time and add players';
+  END IF;
   IF p_revision = 0 THEN
     INSERT INTO public.psl_auction_rooms(room_id,state) VALUES (p_room_id,p_state)
       ON CONFLICT DO NOTHING RETURNING * INTO room;
@@ -276,6 +299,135 @@ DO $$ BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.psl_auction_owner_messages;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- One predicate for bidding, opening an RTM window and matching a revised offer.
+CREATE OR REPLACE FUNCTION public.psl_can_buy(s jsonb, team jsonb, player jsonb, price numeric)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH squad AS (
+    SELECT count(*) AS n, count(*) FILTER (WHERE p->>'isOverseas'='true') AS overseas,
+      count(*) FILTER (WHERE p->>'isUnder23'='true' AND p->>'isUncapped'='true') AS juniors,
+      count(*) FILTER (WHERE p->>'category'='Emerging') AS emerging
+    FROM jsonb_array_elements(s->'players') p WHERE p->>'soldToFranchiseId'=team->>'id'
+  )
+  SELECT coalesce(price > 0 AND price = trunc(price)
+    AND price <= (team->>'remainingPurse')::numeric -
+      greatest(0,coalesce((s#>>'{settings,minSquadSize}')::int,16)-n-1)*6000000
+    AND coalesce((s#>>'{settings,maxSquadSize}')::int,20)-n-1 >= greatest(0,
+      coalesce((s#>>'{settings,minUncappedU23Squad}')::int,0)-juniors-
+        CASE WHEN player->>'isUnder23'='true' AND player->>'isUncapped'='true' THEN 1 ELSE 0 END,
+      coalesce((s#>>'{settings,minEmerging}')::int,0)-emerging-
+        CASE WHEN player->>'category'='Emerging' THEN 1 ELSE 0 END)
+    AND (coalesce(player->>'isOverseas','false') <> 'true'
+      OR overseas < coalesce((s#>>'{settings,maxOverseas}')::int,
+        CASE WHEN n<17 THEN 5 WHEN n<19 THEN 6 ELSE 7 END)),false)
+    FROM squad
+$$;
+
+-- Opening, pausing and resuming use database time even if a host's clock is wrong.
+CREATE OR REPLACE FUNCTION public.psl_stamp_lot() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  before_state jsonb := CASE WHEN TG_OP='UPDATE' THEN OLD.state ELSE '{}'::jsonb END;
+  ms bigint := floor(extract(epoch FROM clock_timestamp())*1000);
+BEGIN
+  IF NEW.state->>'auctionStatus'='Live' AND before_state->>'auctionStatus' IS DISTINCT FROM 'Live'
+     AND NEW.state->>'isTimerRunning'='true' AND NEW.state ? 'timer' THEN
+    NEW.state := NEW.state || jsonb_build_object('timerExpiresAt',ms+greatest(1,(NEW.state->>'timer')::int)*1000,
+      'lotId',gen_random_uuid());
+  ELSIF NEW.state->>'auctionStatus'='Paused' AND before_state->>'auctionStatus'='Live' THEN
+    NEW.state := NEW.state || jsonb_build_object('timer',greatest(1,ceil(((before_state->>'timerExpiresAt')::bigint-ms)/1000.0)));
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS psl_lot_clock ON public.psl_auction_rooms;
+CREATE TRIGGER psl_lot_clock BEFORE INSERT OR UPDATE ON public.psl_auction_rooms
+  FOR EACH ROW EXECUTE FUNCTION public.psl_stamp_lot();
+
+-- No arguments from the caller can choose a time, player, price or winner.
+-- This function may be called by cron and many watching clients concurrently.
+CREATE OR REPLACE FUNCTION public.psl_tick() RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  room public.psl_auction_rooms%ROWTYPE;
+  s jsonb; rules jsonb; p jsonb; b jsonb; r jsonb; prev jsonb; item jsonb;
+  ms bigint; i int; next_i int; seconds int; winner text; amount numeric; matched boolean := false;
+BEGIN
+  SELECT * INTO room FROM public.psl_auction_rooms WHERE room_id='psl12-main' FOR UPDATE;
+  ms := floor(extract(epoch FROM clock_timestamp())*1000);
+  s := room.state;
+  rules := s->'settings';
+  seconds := greatest(1,coalesce((rules->>'defaultTimerSeconds')::int,30));
+  i := (s->>'currentPlayerIndex')::int;
+  p := s->'players'->i;
+  r := nullif(s->'rtmState','null');
+  b := s->'currentBids'->-1;
+  IF s->>'auctionStatus'='Scheduled' AND (rules->>'scheduledStartTime')::timestamptz <= clock_timestamp() THEN
+    s := s || jsonb_build_object('auctionStatus','Live','isTimerRunning',true,'timer',seconds);
+    item := jsonb_build_object('type','start','description','Scheduled auction started');
+  ELSIF s->>'auctionStatus'='Live' AND (
+    (r IS NOT NULL AND (r ? 'decision' OR (r->>'expiresAt')::bigint <= ms)) OR
+    (r IS NULL AND ((s->>'timerExpiresAt')::bigint <= ms OR p->>'status' IN ('sold','unsold') OR
+      (rules->>'autoSellOnAllOut'='true' AND NOT EXISTS (
+        SELECT FROM jsonb_array_elements(s->'franchises') f WHERE f->>'id' IS DISTINCT FROM b->>'franchiseId'
+        AND coalesce((f->>'squadCount')::int,0) < coalesce((rules->>'maxSquadSize')::int,20)
+        AND s->'franchiseStatuses'->>(f->>'id') IS DISTINCT FROM 'out'))))
+  ) THEN
+    IF p->>'status'='upcoming' THEN
+      SELECT f INTO prev FROM jsonb_array_elements(s->'franchises') f WHERE f->>'id'=p->>'previousFranchiseId';
+      IF b IS NOT NULL AND r IS NULL AND rules->>'enableRTM'='true'
+        AND prev->>'id' <> b->>'franchiseId' AND (prev->>'rtmCardsLeft')::int > 0
+        AND public.psl_can_buy(s,prev,p,(b->>'amount')::numeric) THEN
+        s := s || jsonb_build_object('timer',0,'timerExpiresAt',null,'isTimerRunning',false,
+          'rtmState',jsonb_build_object('active',true,'playerId',p->>'id','originalFranchiseId',prev->>'id',
+            'originalFranchiseName',prev->>'name','highestBidderFranchiseId',b->>'franchiseId',
+            'highestBidderFranchiseName',b->>'franchiseName','initialBidAmount',b->'amount',
+            'stage','prompt_rtm','expiresAt',ms+30000));
+      ELSE
+        matched := coalesce(r->>'decision'='match',false);
+        winner := CASE WHEN matched THEN r->>'originalFranchiseId' ELSE b->>'franchiseId' END;
+        amount := coalesce((r->>'revisedBidAmount')::numeric,(b->>'amount')::numeric);
+        IF winner IS NOT NULL THEN
+          s := jsonb_set(s,'{franchises}',(SELECT jsonb_agg(CASE WHEN f->>'id'=winner THEN
+            f || jsonb_build_object('remainingPurse',(f->>'remainingPurse')::numeric-amount,
+              'squadCount',coalesce((f->>'squadCount')::int,0)+1,
+              'rtmCardsLeft',coalesce((f->>'rtmCardsLeft')::int,0)-matched::int)
+            ELSE f END ORDER BY ord) FROM jsonb_array_elements(s->'franchises') WITH ORDINALITY a(f,ord)));
+          p := p || jsonb_build_object('status','sold','soldToFranchiseId',winner,'soldPrice',amount,
+            'currentPrice',amount,'wasRtmUsed',matched);
+        ELSE
+          p := p || '{"status":"unsold"}'::jsonb;
+        END IF;
+        s := jsonb_set(s,ARRAY['players',i::text],p);
+        item := jsonb_strip_nulls(jsonb_build_object('type',p->>'status','playerId',p->>'id',
+          'playerName',p->>'name','franchiseId',winner,'amount',amount,'wasRtmUsed',matched,
+          'franchiseName',CASE WHEN matched THEN r->>'originalFranchiseName' ELSE b->>'franchiseName' END,
+          'description',concat(p->>'name',' · ',CASE WHEN winner IS NULL THEN 'Unsold'
+            ELSE concat(upper(winner),' · PKR ',amount,CASE WHEN matched THEN ' · RTM' END) END)));
+      END IF;
+    END IF;
+    IF p->>'status' IN ('sold','unsold') THEN
+      SELECT ord-1 INTO next_i FROM jsonb_array_elements(s->'players') WITH ORDINALITY a(x,ord)
+        WHERE x->>'status'='upcoming' ORDER BY ord LIMIT 1;
+      s := s || jsonb_build_object('currentPlayerIndex',coalesce(next_i,jsonb_array_length(s->'players')),
+        'lotId',gen_random_uuid(),'currentBids','[]'::jsonb,'franchiseStatuses','{}'::jsonb,'rtmState',null,
+        'auctionStatus',CASE WHEN next_i IS NULL THEN 'Completed' ELSE 'Live' END,
+        'timer',CASE WHEN next_i IS NULL THEN 0 ELSE seconds END,'isTimerRunning',next_i IS NOT NULL,
+        'timerExpiresAt',CASE WHEN next_i IS NOT NULL THEN ms+seconds*1000 END);
+    END IF;
+  END IF;
+  IF item IS NOT NULL THEN
+    item := item || jsonb_build_object('timestamp',ms,'id',gen_random_uuid());
+    INSERT INTO public.psl_auction_events(room_id,event_type,description,metadata)
+      VALUES (room.room_id,item->>'type',item->>'description',item);
+    s := jsonb_set(s,'{eventLogs}',(jsonb_build_array(item)||coalesce(s->'eventLogs','[]'))-200);
+  END IF;
+  IF s IS DISTINCT FROM room.state THEN
+    UPDATE public.psl_auction_rooms SET state=s WHERE room_id=room.room_id RETURNING * INTO room;
+  END IF;
+  RETURN jsonb_build_object('nowMs',ms,'revision',coalesce(room.revision,0));
+END $$;
+REVOKE ALL ON FUNCTION public.psl_tick() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.psl_tick() TO anon,authenticated;
+
 -- A team submits one intent. The database supplies identities, timestamps,
 -- history and timer changes from the locked room, never a client snapshot.
 CREATE OR REPLACE FUNCTION public.psl_team_action(p_action TEXT, p_data JSONB)
@@ -292,7 +444,9 @@ DECLARE
 BEGIN
   SELECT * INTO actor FROM public.psl_user_roles WHERE user_id = auth.uid() AND role = public.psl_my_role();
   IF NOT FOUND THEN RAISE EXCEPTION 'Auction participant required'; END IF;
-  -- The auctioneer can operate the existing simulator. Owners cannot choose a team.
+  IF actor.role <> 'team_owner' AND p_action IN ('bid','out','skip','exercise','raise','match','decline') THEN
+    RAISE EXCEPTION 'Franchise owner required';
+  END IF;
   team_id := coalesce(actor.franchise_id, p_data->>'franchiseId');
   IF team_id IS NULL OR team_id IS DISTINCT FROM p_data->>'franchiseId' THEN RAISE EXCEPTION 'Wrong franchise'; END IF;
   SELECT * INTO room FROM public.psl_auction_rooms WHERE room_id = 'psl12-main' FOR UPDATE;
@@ -307,6 +461,7 @@ BEGIN
 
   IF p_action IN ('bid','skip','out','exercise','raise','match','decline') THEN
     IF s->>'auctionStatus' IS DISTINCT FROM 'Live' OR player->>'status' IS DISTINCT FROM 'upcoming'
+       OR s->>'lotId' IS DISTINCT FROM p_data->>'lotId'
        OR player->>'id' IS NULL OR player->>'id' IS DISTINCT FROM p_data->>'playerId'
     THEN RAISE EXCEPTION 'This player is not open for bidding'; END IF;
     last_bid := s->'currentBids'->-1;
@@ -337,21 +492,16 @@ BEGIN
         WHEN 'exercise' THEN (rtm->>'initialBidAmount')::numeric ELSE (p_data->>'amount')::numeric END;
       minimum := (last_bid->>'amount')::numeric;
       minimum := CASE WHEN minimum IS NULL THEN (player->>'basePrice')::numeric
+        WHEN p_action = 'raise' THEN (rtm->>'initialBidAmount')::numeric + 1
         WHEN p_action IN ('match','exercise') THEN minimum
         ELSE minimum + CASE WHEN minimum < 11000000 THEN 250000 WHEN minimum < 22000000 THEN 500000
           WHEN minimum < 42000000 THEN 1000000 ELSE 1500000 END END;
-      SELECT count(*), count(*) FILTER (WHERE p->'isOverseas' = 'true')
-        INTO squad_size, overseas FROM jsonb_array_elements(s->'players') p WHERE p->>'soldToFranchiseId' = team_id;
-      IF price IS NULL OR price <= 0 OR price <> trunc(price) OR minimum IS NULL OR price < minimum
-        OR price > coalesce((team->>'remainingPurse')::numeric,0) -
-          greatest(0,coalesce((rules->>'minSquadSize')::int,16)-squad_size-1)*6000000
-        OR squad_size >= coalesce((rules->>'maxSquadSize')::int,20)
-        OR (player->'isOverseas' = 'true' AND overseas >= (CASE WHEN squad_size < 17 THEN 5 WHEN squad_size < 19 THEN 6 ELSE 7 END))
+      IF minimum IS NULL OR price < minimum OR NOT public.psl_can_buy(s,team,player,price)
         THEN RAISE EXCEPTION 'Check bid increment, remaining purse and squad limits'; END IF;
     END IF;
 
     IF p_action = 'bid' THEN
-      deadline := greatest(deadline,now_ms + 10000);
+      deadline := greatest(deadline,now_ms + 1000*greatest(0,coalesce((rules->>'timerResetSeconds')::int,10)));
       INSERT INTO public.psl_auction_bids(id,room_id,franchise_id,franchise_name,player_id,amount)
         VALUES(event_id,room.room_id,team_id,team->>'name',player->>'id',price);
       s := s || jsonb_build_object('currentBids', coalesce(s->'currentBids','[]') || jsonb_build_array(
@@ -362,7 +512,7 @@ BEGIN
       s := jsonb_set(s,'{franchiseStatuses}',coalesce(s->'franchiseStatuses','{}') ||
         jsonb_build_object(team_id, CASE p_action WHEN 'bid' THEN 'active' WHEN 'skip' THEN 'skipped' ELSE 'out' END));
     ELSE
-      -- Only the auctioneer's existing sale engine settles the final decision.
+      -- The clock settles a confirmed decision under the same room lock.
       rtm := rtm || CASE p_action
         WHEN 'exercise' THEN jsonb_build_object('stage','awaiting_raise','expiresAt',now_ms+30000)
         WHEN 'raise' THEN jsonb_build_object('stage','rtm_decision','revisedBidAmount',price,'expiresAt',now_ms+30000)
@@ -374,8 +524,19 @@ BEGIN
       'playerId',player->>'id','playerName',player->>'name','franchiseId',team_id,'franchiseName',team->>'name',
       'amount',price,'description',concat(team->>'name',' · ',p_action,' · ',player->>'name',
         CASE WHEN price IS NOT NULL THEN concat(' · PKR ',price) END)));
+    INSERT INTO public.psl_auction_events(room_id,event_type,description,metadata)
+      VALUES (room.room_id,entry->>'type',entry->>'description',entry);
     s := jsonb_set(s,'{eventLogs}',(jsonb_build_array(entry) || coalesce(s->'eventLogs','[]')) - 200);
 
+  ELSIF p_action = 'nominate' THEN
+    IF actor.role <> 'team_owner' OR s->>'auctionStatus' IS DISTINCT FROM 'Completed'
+       OR rules->>'reEnterUnsoldRule' IS DISTINCT FROM 'selected'
+       OR NOT EXISTS (SELECT FROM jsonb_array_elements(s->'players') x
+          WHERE x->>'status'='unsold' AND x->>'id'=p_data->>'playerId')
+       THEN RAISE EXCEPTION 'Nominations are closed for this player'; END IF;
+    s := jsonb_set(s,'{nominations}',coalesce(s->'nominations','{}') || jsonb_build_object(team_id,
+      (coalesce(s->'nominations'->team_id,'[]') - (p_data->>'playerId')) ||
+      CASE WHEN p_data->>'selected'='true' THEN jsonb_build_array(p_data->>'playerId') ELSE '[]'::jsonb END));
   ELSIF p_action = 'lineup' THEN
     SELECT count(DISTINCT p->>'id'), count(*) FILTER (WHERE p->'isOverseas' = 'true'),
       count(*) FILTER (WHERE p->'isUnder23' = 'true' AND p->'isUncapped' = 'true')
@@ -402,7 +563,7 @@ BEGIN
   ELSIF p_action IN ('propose','accept','reject','cancel') THEN
     IF actor.role <> 'team_owner' OR (p_action IN ('propose','accept') AND NOT CASE s->>'auctionStatus'
       WHEN 'Completed' THEN coalesce((rules->>'allowTradesAfterAuction')::boolean,true)
-      WHEN 'Live' THEN false WHEN 'Paused' THEN false ELSE coalesce((rules->>'allowTradesBeforeAuction')::boolean,true) END)
+      WHEN 'Scheduled' THEN false WHEN 'Live' THEN false WHEN 'Paused' THEN false ELSE coalesce((rules->>'allowTradesBeforeAuction')::boolean,true) END)
       THEN RAISE EXCEPTION 'Trade window closed'; END IF;
     IF p_action = 'propose' THEN
       price := coalesce((p_data->>'offeredCash')::numeric,0);

@@ -1,4 +1,5 @@
 "use client";
+import { Portrait } from "@/components/PlayerProfile";
 
 import React, { useEffect, useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
@@ -22,7 +23,7 @@ import {
 
 export default function SquadsPage() {
   const {
-    role,
+    role,settings,
     authenticatedFranchiseId,
     activeFranchise,
     franchises,
@@ -62,9 +63,7 @@ export default function SquadsPage() {
 
   // Permission check: only admin or the specific team owner can edit playing XI
   const canEditPlayingXI = role === "admin" || (role === "team_owner" && authenticatedFranchiseId === currentFranchise.id);
-  const visibleFranchises = role === "team_owner" && authenticatedFranchiseId
-    ? franchises.filter((franchise) => franchise.id === authenticatedFranchiseId)
-    : franchises;
+  const visibleFranchises = franchises;
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
@@ -181,9 +180,9 @@ export default function SquadsPage() {
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 mt-1">
               <span>Squad: <strong className="text-white">{squad.length} / {currentFranchise.maxSquadSize}</strong></span>
               <span>•</span>
-              <span>Overseas: <strong className="text-blue-400">{overseasCount} / {currentFranchise.maxOverseas} max</strong></span>
+              <span>Overseas: <strong className="text-blue-400">{overseasCount} / {settings.maxOverseas??currentFranchise.maxOverseas} max</strong></span>
               <span>•</span>
-              <span>Uncapped U-23: <strong className={u23UncappedSquad >= 2 ? "text-emerald-400" : "text-amber-400"}>{u23UncappedSquad} / 2 min</strong></span>
+              <span>Uncapped U-23: <strong className={u23UncappedSquad >= settings.minUncappedU23Squad ? "text-emerald-400" : "text-amber-400"}>{u23UncappedSquad} / {settings.minUncappedU23Squad} min</strong></span>
               <span>•</span>
               <span>Purse Left: <strong className="text-amber-400">{formatPKR(currentFranchise.remainingPurse)}</strong></span>
             </div>
@@ -248,11 +247,7 @@ export default function SquadsPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={player.photoUrl}
-                      alt={player.name}
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-700"
-                    />
+                    <Portrait player={player} size={42}/>
                     <div>
                       <div className="flex items-center gap-1.5">
                         <h4 className="font-black text-white text-sm">{player.name}</h4>

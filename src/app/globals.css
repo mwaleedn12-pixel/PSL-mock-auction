@@ -114,3 +114,33 @@ textarea {
 .animate-shake {
   animation: shake 0.4s ease-in-out;
 }
+
+/* Shared room controls */
+.desk { color:#102e37; font-size:14px; line-height:1.5; }
+.desk h1,.desk h2,.desk h3 { font-weight:800; letter-spacing:-.035em; line-height:1.2; }
+.desk h1 { font-size:clamp(1.6rem,3.5vw,2.15rem); }
+.desk h2 { font-size:1.25rem; }
+.desk h3 { font-size:1rem; }
+.eyebrow { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.14em; }
+.muted { color:#536878; font-size:13px; }
+.panel { background:white; border-radius:20px; border:1px solid #dbe6e5; padding:clamp(15px,2vw,23px); box-shadow:0 5px 18px #102a3606; min-width:0; }
+.action,.quiet,.lime { display:inline-flex; justify-content:center; gap:7px; align-items:center; padding:10px 16px; border-radius:11px; font-size:14px; font-weight:700; line-height:1.35; transition:filter .18s,transform .18s; }
+.action { background:#006957; color:white; }
+.quiet { background:#edf3f2; color:#133e43; }
+.lime { background:#c5fa55; color:#0b302d; }
+.action:hover,.quiet:hover,.lime:hover { filter:brightness(.94); transform:translateY(-1px); }
+.desk :disabled { opacity:.49; cursor:not-allowed; transform:none; }
+.field { display:block; width:100%; border:1px solid #cad9d9; color:#102e37; border-radius:10px; background:white; padding:10px 12px; font-weight:500; font-size:14px; min-width:0; }
+.desk label { font-size:13px; font-weight:650; }
+.desk label .field { margin-top:6px; }
+.desk input[type=checkbox] { width:17px; height:17px; accent-color:#007a61; vertical-align:middle; }
+.gridform { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:16px; }
+.board { width:100%; text-align:left; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.board td,.board th { padding:12px 10px; border-bottom:1px solid #e9efef; }
+.board th { color:#60727c; font-weight:650; font-size:12px; background:#f6f9f9; }
+.board tr:last-child td { border-bottom:0; }
+.board tbody tr:hover { background:#f4faf8; }
+.darkpanel { background:radial-gradient(ellipse at 95% 0%,#115952,transparent 65%),#082a30; border-radius:22px; color:white; padding:clamp(18px,3vw,32px); }
+.tabbar { display:flex; gap:5px; overflow-x:auto; padding:4px; background:#e3edeb; border-radius:14px; }
+.tabbar button { white-space:nowrap; padding:9px 15px; border-radius:10px; color:#425961; font-weight:650; font-size:13px; }
+.tabbar button[aria-pressed=true] { background:white; color:#005747; box-shadow:0 2px 5px #0b313914; }

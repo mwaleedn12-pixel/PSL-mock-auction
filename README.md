@@ -1,147 +1,39 @@
-# PSL 12 Automated Mock Auction Management System
+# PSL Auction
 
-A web-based real-time automated cricket auction management platform for conducting virtual PSL 12 player auctions with multi-franchise owners.
+A Next.js and Supabase mock auction for eight franchises. Each installation hosts one shared room. Prices are in whole PKR.
 
-![PSL 12 Mock Auction](https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?w=1200&auto=format&fit=crop&q=80)
+## Run locally
 
----
+Use Node 22 or 24, then run `npm ci` and `npm run dev`. Open [the home page](http://localhost:3000).
 
-## 🏏 Key Features
+Without Supabase the app opens a demo. Select **Admin → Open demo admin**, and open **Franchise owner** or **Viewer** in separate tabs in the same browser. The demo uses local storage and needs its admin tab for automatic advancement. Demo identities are for local testing only.
 
-- **Automated Live Auction Engine**:
-  - Shared countdown with a 10-second minimum remaining after each bid.
-  - State machine: Draft → Configuration → Ready → Live → Paused → Completed.
-  - Automatic sold finalization to highest valid bidder upon timer expiration.
-  - Automatic unsold classification when no valid bids are placed.
-  - Supabase Realtime updates with a polling fallback. Local demo tabs use browser storage.
+## Shared auction
 
-- **Realistic Bidding Rules & Validation (FR-07, FR-10)**:
-  - Minimum bid increment brackets (2.5 Lakh, 5 Lakh, 10 Lakh, 15 Lakh).
-  - Minimum reserve purse enforcement: guarantees team retains enough budget to complete minimum squad size (`16`).
-  - Maximum squad capacity (`20`) & overseas player limits (5–7 by squad size) strictly enforced.
-  - Quick increment buttons (+2.5L, +5L, +10L) and custom bid placements.
+1. In the Supabase SQL Editor run [schema.sql](supabase/schema.sql), then [role_security.sql](supabase/role_security.sql). Existing rooms with the base schema can rerun the role migration. Apply it before switching clients. Existing results and players are preserved. To switch an old pool to the new roster, use **New auction** only when you are ready to clear that room's results.
+2. Enable Supabase Cron and run [clock.sql](supabase/clock.sql). Confirm the job appears in the Cron dashboard. It calls the database every second even when all browsers are closed. Without Cron, any connected screen can wake the clock. The database decides which transitions are due.
+3. Copy [.env.example](.env.example) to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` locally and in the deployment environment. Rebuild with `npm run build`. Keep service keys out of the client. Allow the deployed `/reset-password` URL in Supabase Auth redirect settings.
+4. Sign up under **Admin**, then confirm the email. The project owner must replace the example email in [approve_auctioneer.sql](supabase/approve_auctioneer.sql) and run it once per trusted admin. Legacy unapproved admins also need approval.
+5. The admin can set the timer, late-bid window, order, quotas, purse, trading windows, retentions and unsold round. Save setup changes before starting. Local scheduled time is stored as UTC. Only one shuffled queue is created. The shared room stores the active lot ID, deadline, bids, results, balances and RTM stage.
+6. Under **Invitations**, share each team link privately. One code is valid for 72 hours and one claim. Reissuing invalidates the previous code. Owners confirm their email when required, then sign in and claim the invitation. Existing owners sign in directly.
+7. The viewer link and code locate the public read-only room. Anyone with the public room address can watch. Owner wishlists and participant chat are separate from public data. Trade proposals and notes belong to the public room.
 
-- **Franchise Skip / Pass & Out Functionality (FR-09)**:
-  - **Skip / Pass**: Temporarily skip bidding on current player (can re-enter before sale).
-  - **Out / Withdraw**: Permanently withdraw from current player's auction.
-  - **Automatic Early Finalization**: If all non-leading franchises withdraw, system sells to the leading bidder immediately without waiting for timer expiry!
-  - Leading bidder withdrawal protection: Leading team cannot withdraw from its own bid.
+## Players and retention
 
-- **Pre-Auction Retentions & Direct Signings (FR-15)**:
-  - Assign star players to franchises before live bidding begins.
-  - Automatically updates squad count and deducts contract value from initial purse.
+The historical list uses the [PCB's 11 February 2026 team breakdown](https://www.pcb.com.pk/press-release-detail/hbl-psl-makes-history-with-first-ever-player-auction-as-eight-franchise-rosters-completed.html), before later trades and replacements. The summary gives 141 players. The named lists contain 103 auction buys, 31 retentions, seven direct signings and [Kashif Ali from Peshawar’s development programme](https://www.dawn.com/news/1972508/player-auction-for-pakistan-super-league-11-commences-in-lahore). His price follows the PCB list. Maaz Sadaqat's missing amount comes from [TruEleven](https://trueleven.io/auction/2026/) and [HUM News](https://www.humenglish.com/news/139145/psl-sialkot-hyderabad-franchises-unveil-retentions). Rawalpindiz has the Rawalpindi roster. The [renamed Multan franchise](https://www.pcb.com.pk/press-release-detail/multan-sultans-stage-hbl-psl-comeback-ahead-of-11th-edition.html) has the former Sialkot roster.
 
-- **Unsold Players Round 2 (FR-14)**:
-  - One-click trigger for a second round of auctions for unsold players with 20% discount.
+The initial mock opening bid is PKR 6,000,000. Edit prices and eligibility under **Players**. The admin sets the mock rules and confirms uncapped U23 and Emerging eligibility. A player can count towards both requirements. The dynamic overseas limit is 5 at squad sizes up to 17, 6 up to 19 and 7 at 20, unless overridden. Every bid reserves PKR 6,000,000 per outstanding minimum squad slot.
 
-- **Multi-Format Player Document Extraction (FR-03)**:
-  - Extracts player records from CSV, Excel (.xlsx/.xls), JSON, TXT, and scanned formats.
-  - Automatic column recognition for Name, Category, Role, Base Price, and Nationality.
-  - In-flight duplicate detection and editable table review before approving import.
+Upload a CSV, Excel or JSON list or paste CSV under **Player pool**. Include Name and BasePrice. Optional columns include Role, Nationality, Category, U23, Uncapped, Age and PreviousTeam. Team IDs are iu, kk, lq, pz, qg, raw, ms and hhk. Choose replace or append. Retentions survive replacement.
 
-- **Squad Management & Interactive Playing XI Builder (FR-12)**:
-  - Interactive green turf cricket field visualizer.
-  - Designate Captain (C) and Vice-Captain (VC).
-  - 4 Overseas players in playing XI rule enforcement.
+Optional profile lookup sends the name in a profile request to IPL.com. It checks both name and country, uses only the T20 career row and looks for a named portrait. Supply country explicitly for overseas players. Check possible namesakes and spelling variants before starting. Missing data stays blank. Keep the import tab open until completion. Stats and downloadable portraits up to 1 MiB are cached in the database, with a source link and retrieval time. A portrait can fall back to the publisher URL if caching is unavailable. Refresh the current pool to check for updated information.
 
-- **Trade Centre (FR-16)**:
-  - Player-for-player and player-plus-money trades between franchises with Auctioneer approval workflow.
+## Settlement
 
-- **Audio & Voice Announcer Engine**:
-  - Web Audio API synthesizer: Electronic bid chimes, outbid alert, last-seconds urgent countdown ticking, and realistic wooden gavel strike sound.
-  - Web Speech API voice announcements: "Player sold to Lahore Qalandars for 3.5 Crore!"
+The database serializes bids and transitions, rejects stale lot IDs and ignores late bids. The previous franchise can exercise RTM when eligible. The highest bidder gets one whole-PKR final offer strictly above its last bid. Matching charges the previous franchise one card and the revised amount. Declining or timing out awards the player to the highest bidder at the latest valid amount. Each decision window lasts 30 seconds.
 
-- **Analytics & Comparisons (FR-17, FR-18, FR-19)**:
-  - Recharts: Purse spent vs remaining, spending by category, domestic vs overseas investment, playing role expenditures, and top expensive signings.
+After completion the admin can bring back all unsold players, review owner nominations and manually select players, or end the auction. A new round starts only after the previous queue is exhausted.
 
-- **Final Reports & Export (FR-21, FR-22)**:
-  - Multi-sheet Excel workbook (.xlsx) export.
-  - Full CSV export.
-  - Formatted PDF download.
-  - Real-time searchable activity audit log.
+## Checks
 
----
-
-## 🛠 Tech Stack
-
-- **Framework**: Next.js 14 (App Router)
-- **Language**: TypeScript
-- **Styling**: Tailwind CSS
-- **Icons**: Lucide React
-- **Charts**: Recharts
-- **Spreadsheets & Data**: SheetJS (XLSX), PapaParse
-- **PDF Generation**: jsPDF, jsPDF-AutoTable
-- **Celebration Effects**: Canvas Confetti
-- **Audio**: Web Audio API & Web Speech Synthesis
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js 24 recommended
-- npm or yarn
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/mwaleedn12-pixel/PSL-mock-auction.git
-cd PSL-mock-auction
-
-# Install dependencies
-npm ci
-
-# Run the local development server
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### Production Build
-
-```bash
-npm run build
-npm start
-```
-
----
-
-## Multi-user setup
-
-Without Supabase the app is a local preview. It has no auctioneer login. For a shared auction, use the following steps.
-
-1. In the Supabase SQL Editor run `supabase/schema.sql`, then `supabase/role_security.sql`. For an existing project with the room tables, rerun just `role_security.sql` before deploying the updated app.
-2. Create or choose a trusted, confirmed account under **Authentication → Users**. In `supabase/approve_auctioneer.sql` replace the example email with that account's email. Run the file in the SQL Editor. Repeat for each trusted auctioneer.
-3. Copy `.env.example` to `.env.local` and fill in the Supabase project URL and public anon key. Use the same two environment variables in Vercel and rebuild. Keep the service-role key out of the app.
-4. Sign in at `/admin`. In the franchise lobby generate a private invite per owner. Each code is valid once for 72 hours. A replacement code invalidates the earlier one.
-5. Owners register at `/join`. If email confirmation is enabled, confirm the email, sign in at `/join`, select the same franchise and enter its code. A signed-in owner needs no code on later visits.
-6. Share `/auction?role=spectator` with viewers. Keep an auctioneer tab open during the auction. That tab handles automatic sales, RTM timeouts and queue progression. Database checks enforce the bid deadline even while the auctioneer is offline.
-
-**Upgrading an older project** requires approval of existing auctioneers once. Earlier versions allowed self-registration. The migration preserves users and owner assignments, disables unapproved auctioneers and leaves approved accounts active on reruns. Review existing team assignments before opening the room. Reissue any unused invitations created by untrusted accounts. Old clients must reload after deployment.
-
-For password resets, allow `http://localhost:3000/reset-password` and your deployed `/reset-password` URL in Supabase Auth redirect settings.
-
-### Permissions
-
-| Role | Access |
-| --- | --- |
-| Spectator or unassigned user | Read public auction updates, squads, players, analytics, public messages and reports. An unassigned account can claim an invitation. |
-| Team owner | Bid, pass, withdraw, save a lineup and manage a private watchlist for the assigned franchise. Respond to eligible RTM prompts. Send messages and propose trades. Only the recipient can accept or reject a pending offer. Only the sender can cancel it. |
-| Approved auctioneer | Manage invites, settings, players, retentions, timer, results, simulation, lineups and moderation. Approve accepted trades or reject open offers. Private watchlists stay with their owners. |
-
-Trade offers and notes are part of the public room data. Keep private strategy in the team watchlist. The owners channel is shared by all team owners and approved auctioneers. Room codes are public labels. They grant no access.
-
-Trades are available before or after the auction when enabled. The receiving team accepts the offer first. Only final auctioneer approval moves the players and optional cash.
-
-### Checks
-
-Run `npm run build` to compile and type-check. Run `tests/roles.sql` only against a disposable, empty Supabase test database after both migrations. The script uses temporary test accounts, checks allowed and denied actions, and rolls its changes back. It must run as a database administrator with permission to switch roles.
-
----
-
-## 📄 License
-
-MIT License. Prepared for PSL 12 Mock Auction.
-
+Run `npm run build`, `node tests/profile.cjs` and `node tests/roster.cjs`. Run [roles.sql](tests/roles.sql) and [clock.sql](tests/clock.sql) as an administrator on an **empty disposable test database** after both base migrations, with Cron disabled. They use temporary identities and rolled-back fixtures.

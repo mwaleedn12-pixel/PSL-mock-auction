@@ -54,11 +54,14 @@ SELECT public.psl_save_auction_state('psl12-main',jsonb_build_object(
   'currentPlayerIndex',0,'currentBids','[]'::jsonb,'auctionStatus','Ready',
   'isTimerRunning',false,'adminUser','{"email":"private"}'::jsonb,
   'watchlists','[1]'::jsonb,'messages','[{"channel":"owners"}]'::jsonb),0);
-SELECT set_config('test.iu',public.psl_issue_franchise_invite('iu'),true);
+INSERT INTO public.psl_profiles(source,name,country) VALUES('https://www.ipl.com/player/verified','Verified','Pakistan');
+SELECT pg_temp.denied($q$SELECT public.psl_team_action('bid','{"franchiseId":"iu"}')$q$,'Franchise owner required');
+SELECT set_config('test.iu' ,public.psl_issue_franchise_invite('iu'),true);
 SELECT set_config('test.kk',public.psl_issue_franchise_invite('kk'),true);
 SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
 SELECT pg_temp.denied($q$SELECT public.psl_claim_franchise(current_setting('test.iu'),'Owner','kk')$q$,'Invalid or expired');
 SELECT public.psl_claim_franchise(current_setting('test.iu'),'Owner A','iu');
+SELECT pg_temp.denied($q$INSERT INTO public.psl_profiles(source,name,country) VALUES('https://www.ipl.com/player/demo','Demo','Pakistan')$q$,'row-level security');
 SELECT pg_temp.denied($q$SELECT public.psl_issue_franchise_invite('lq')$q$,'Auctioneer access');
 SELECT pg_temp.denied($q$SELECT public.psl_save_auction_state('psl12-main','{}',2)$q$,'Auctioneer access');
 SELECT pg_temp.denied($q$SELECT public.psl_save_my_watchlist('[{"franchiseId":"kk","playerId":"p"}]')$q$,'only your own');

@@ -8,7 +8,7 @@ import { Navbar } from "./Navbar";
 export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { themeMode, role, authenticatedFranchiseId } = useAuction();
   const pathname = usePathname();
-  const isDark = themeMode === "broadcast_dark";
+  const isDark = themeMode === "broadcast_dark" || ["/squads","/analytics","/trade","/reports","/reset-password"].includes(pathname);
 
   // Landing page gets fullscreen treatment — no navbar/footer
   const restricted = (pathname === "/import" && role !== "admin") ||
@@ -49,7 +49,7 @@ export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ ch
           HBL PSL 12 Live Mock Auction Arena
         </p>
         <p className={`text-[11px] mt-0.5 ${isDark ? "text-slate-500" : "text-slate-400"}`}>
-          Live Real-Time Multi-Device Virtual Player Auction &amp; Franchise Squad Management
+          Community simulator · All bids in PKR
         </p>
       </footer>
     </div>

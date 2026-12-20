@@ -1,5 +1,6 @@
 "use client";
 
+import { Portrait } from "./PlayerProfile";
 import React, { useState, useEffect } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR, getNextMinimumIncrement } from "@/lib/rules";
@@ -28,7 +29,7 @@ export const RtmModal: React.FC = () => {
     submitRtmRaise,
     acceptRtmFinal,
     declineRtmFinal,
-    cancelRtm,
+    clockOffset,
   } = useAuction();
 
   const [customRaiseAmount, setCustomRaiseAmount] = useState<number | "">("");
@@ -39,14 +40,14 @@ export const RtmModal: React.FC = () => {
     if (!rtmState || !rtmState.active || !rtmState.expiresAt) return;
 
     const interval = setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((rtmState.expiresAt! - Date.now()) / 1000));
+      const remaining = Math.max(0, Math.ceil((rtmState.expiresAt! - Date.now() - clockOffset) / 1000));
       setRemainingSeconds(remaining);
 
       if (remaining <= 0) clearInterval(interval);
     }, 250);
 
     return () => clearInterval(interval);
-  }, [rtmState]);
+  }, [rtmState, clockOffset]);
 
   if (!rtmState || !rtmState.active) return null;
 
@@ -56,7 +57,16 @@ export const RtmModal: React.FC = () => {
 
   const isOriginalTeamOwner = !rtmState.decision && role === "team_owner" && activeFranchise?.id === rtmState.originalFranchiseId;
   const isHighestBidderOwner = role === "team_owner" && activeFranchise?.id === rtmState.highestBidderFranchiseId;
-  const isAdmin = role === "admin" && !rtmState.decision;
+
+
+  const acting = rtmState.stage === "awaiting_raise" ? isHighestBidderOwner : isOriginalTeamOwner;
+  if (!acting) return <section className="panel border-amber-400" aria-live="polite">
+    <h2>Right to match · {remainingSeconds}s</h2>
+    <p className="mt-2">{player?.name} · {formatPKR(rtmState.revisedBidAmount ?? rtmState.initialBidAmount)}</p>
+    <p>{rtmState.decision?"Settling sale…":rtmState.stage==="awaiting_raise"?
+      "Waiting for "+highestBidderTeam?.name+" to enter a higher final price.":
+      "Waiting for "+originalTeam?.name+" to decide."}</p>
+  </section>;
 
   const currentMinIncrement = getNextMinimumIncrement(rtmState.initialBidAmount);
   const suggestedMinRaise = rtmState.initialBidAmount + currentMinIncrement;
@@ -79,7 +89,7 @@ export const RtmModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white border-2 border-amber-400 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+      <div className="bg-white border-2 border-amber-400 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative max-h-[92vh] overflow-y-auto">
         {/* Top Header Badge */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 relative z-10">
           <div className="flex items-center gap-2">
@@ -88,14 +98,6 @@ export const RtmModal: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5 text-amber-600" /> RIGHT TO MATCH (RTM)
             </span>
           </div>
-          {isAdmin && (
-            <button
-              onClick={cancelRtm}
-              className="text-xs text-slate-500 hover:text-red-600 font-semibold transition-colors"
-            >
-              Cancel RTM (Admin Override)
-            </button>
-          )}
         </div>
 
         {/* 30-Second RTM Expiry Clock Bar */}
@@ -129,18 +131,7 @@ export const RtmModal: React.FC = () => {
 
         {/* Player & Bidding Summary Card */}
         <div className="my-5 p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-4 relative z-10">
-          {player?.photoUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={player.photoUrl}
-              alt={player.name}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover object-top border border-slate-200 shadow-sm shrink-0 bg-white"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-              }}
-            />
-          )}
+          {player && <Portrait player={player} size={64}/>}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <h3 className="text-lg sm:text-xl font-black text-slate-900 truncate">{player?.name}</h3>
@@ -180,7 +171,7 @@ export const RtmModal: React.FC = () => {
               </p>
             </div>
 
-            {isOriginalTeamOwner || isAdmin ? (
+            {isOriginalTeamOwner ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <button
                   onClick={exerciseRtm}
@@ -220,7 +211,7 @@ export const RtmModal: React.FC = () => {
               </p>
             </div>
 
-            {isHighestBidderOwner || isAdmin ? (
+            {isHighestBidderOwner ? (
               <form onSubmit={handleRaiseSubmit} className="space-y-3 pt-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
@@ -230,7 +221,7 @@ export const RtmModal: React.FC = () => {
                     </span>
                   </label>
                   <input
-                    type="number"
+                    type="number" required
                     value={customRaiseAmount}
                     onChange={(e) => {
                       setCustomRaiseAmount(e.target.value === "" ? "" : Number(e.target.value));
@@ -303,7 +294,7 @@ export const RtmModal: React.FC = () => {
               </p>
             </div>
 
-            {isOriginalTeamOwner || isAdmin ? (
+            {isOriginalTeamOwner ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <button
                   onClick={acceptRtmFinal}

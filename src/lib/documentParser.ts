@@ -13,6 +13,9 @@ export interface ExtractedPlayerRow {
   age: number;
   battingStyle: string;
   bowlingStyle: string;
+  uncapped: boolean;
+  under23: boolean;
+  previousTeam: string;
   isDuplicate?: boolean;
   hasErrors?: boolean;
   errorMessages?: string[];
@@ -20,19 +23,10 @@ export interface ExtractedPlayerRow {
 
 // Normalize base price string or number to PKR number
 export function parsePriceToNumber(raw: string | number | undefined): number {
-  if (typeof raw === "number") return raw;
-  if (!raw) return 2500000;
-  const s = raw.toString().toLowerCase().trim();
-  if (s.includes("cr")) {
-    const num = parseFloat(s.replace(/[^0-9.]/g, ""));
-    return isNaN(num) ? 35000000 : Math.round(num * 10000000);
-  }
-  if (s.includes("lakh") || s.includes("lac") || s.includes("l")) {
-    const num = parseFloat(s.replace(/[^0-9.]/g, ""));
-    return isNaN(num) ? 5000000 : Math.round(num * 100000);
-  }
-  const clean = parseFloat(s.replace(/[^0-9.]/g, ""));
-  return isNaN(clean) ? 2500000 : clean;
+  const text=String(raw??"").toLowerCase().replace(/,/g,"").trim();
+  const match=text.match(/^(?:pkr\s*)?(\d+(?:\.\d+)?)\s*(cr(?:ores?)?|lakhs?|lacs?|l)?$/);
+  if(!match) return 0;
+  return Number(match[1]) * (match[2]?.startsWith("cr") ? 10000000 : match[2] ? 100000 : 1);
 }
 
 // Map category string to valid category
@@ -96,7 +90,7 @@ export async function parseUploadedDocument(
         Category: parts[1]?.trim() || "Gold",
         Role: parts[2]?.trim() || "Batter",
         Nationality: parts[3]?.trim() || "Pakistan",
-        Price: parts[4]?.trim() || "1 Cr",
+        Price: parts[4]?.trim() || "",
       };
     });
   }
@@ -111,14 +105,14 @@ export async function parseUploadedDocument(
       return match ? String(row[match] ?? "").trim() : "";
     };
 
-    const name = findField(/name|player/i) || `Player ${index + 1}`;
+    const name = findField(/^(player[ _-]?)?name$|^player$/i) || `Player ${index + 1}`;
     const rawCat = findField(/cat|category|tier/i);
     const rawRole = findField(/role|type|position/i);
     const rawNat = findField(/nation|country/i) || "Pakistan";
     const rawPrice = findField(/price|base|value/i);
-    const rawAge = parseInt(findField(/age/i), 10) || 26;
-    const rawBat = findField(/bat/i) || "Right-hand bat";
-    const rawBowl = findField(/bowl/i) || "Right-arm medium";
+    const rawAge = parseInt(findField(/^age$/i), 10) || 0;
+    const rawBat = findField(/bat/i);
+    const rawBowl = findField(/bowl/i);
 
     const category = normalizeCategory(rawCat);
     const role = normalizeRole(rawRole);
@@ -128,6 +122,8 @@ export async function parseUploadedDocument(
     const isDuplicate = existingNames.has(name.toLowerCase());
     const errors: string[] = [];
     if (!name || name.startsWith("Player ")) errors.push("Missing valid player name");
+    existingNames.add(name.toLowerCase());
+    if (!Number.isSafeInteger(basePrice) || basePrice <= 0) errors.push("Missing or invalid PKR base price");
     if (isDuplicate) errors.push("Duplicate player name detected");
 
     return {
@@ -139,6 +135,9 @@ export async function parseUploadedDocument(
       isOverseas,
       basePrice,
       age: rawAge,
+      uncapped: /^(true|yes|1)$/i.test(findField(/^uncapped$/i)),
+      under23: /^(true|yes|1)$/i.test(findField(/^u23$/i)) || (rawAge > 0 && rawAge < 23),
+      previousTeam: findField(/previous[ _-]?team/i).toLowerCase(),
       battingStyle: rawBat,
       bowlingStyle: rawBowl,
       isDuplicate,

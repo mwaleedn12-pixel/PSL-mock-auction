@@ -44,6 +44,13 @@ function ownerMessage(row: Record<string, unknown>): AuctionMessage {
 
 interface AuctionContextType {
   accountEmail: string;
+  clockOffset: number;
+  nominations: Record<string,string[]>;
+  nominate: (id: string, selected: boolean) => void;
+  demoHost: () => void;
+  schedule: (iso: string) => void;
+  cancelSchedule: () => void;
+  setPool: (list: Player[]) => void;
   // Authentication & RBAC (3 Roles: admin, team_owner, spectator)
   role: UserRole;
   authenticatedFranchiseId: string | null;
@@ -142,10 +149,10 @@ interface AuctionContextType {
 
 const DEFAULT_SETTINGS: AuctionSettings = {
   id: "psl-12-default",
-  name: "PSL 12 Official Mock Auction Room",
+  name: "PSL 12 Mock Auction",
   roomCode: "PSL12-AUCTION-2027",
   season: "PSL Season 12",
-  rulePreset: "PSL11",
+  rulePreset: "PSL12",
   currency: "PKR",
   totalPursePerTeam: 450000000, // 45 Crore standard
   maxQualifyingPurse: 505000000, // 50.5 Crore qualifying
@@ -154,8 +161,8 @@ const DEFAULT_SETTINGS: AuctionSettings = {
   maxSquadSize: 20,
   minOverseasPlayingXI: 3,
   maxOverseasPlayingXI: 4,
-  minUncappedU23Squad: 2,
-  minUncappedU23PlayingXI: 1,
+  minUncappedU23Squad: 0,
+  minUncappedU23PlayingXI: 0,
   maxRetentions: 4,
   maxDirectForeignSignings: 1,
   defaultTimerSeconds: 30,
@@ -178,18 +185,21 @@ const DEFAULT_SETTINGS: AuctionSettings = {
   unsoldDiscountPercent: 0,
 };
 
-const STORAGE_KEY = "psl_12_mock_auction_state_v3";
-const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v3";
+const STORAGE_KEY = "psl_12_mock_auction_state_v5";
+const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v5";
 
 const AuctionContext = createContext<AuctionContextType | undefined>(undefined);
 
 export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Only an authenticated database profile can grant access in cloud mode.
+  const [clockOffset, setClockOffset] = useState(0);
+  const [lotId, setLotId] = useState<string>();
+  const [nominations, setNominations] = useState<Record<string,string[]>>({});
   const [role, setRole] = useState<UserRole>("spectator");
   const [authenticatedFranchiseId, setAuthenticatedFranchiseId] = useState<string | null>(null);
 
   // Core Auction Shared State
-  const [rulePreset, setRulePresetState] = useState<RulePreset>("PSL11");
+  const [rulePreset, setRulePresetState] = useState<RulePreset>("PSL12");
   const [auctionStatus, setAuctionStatus] = useState<AuctionStatus>("Ready");
   const [franchises, setFranchises] = useState<Franchise[]>(INITIAL_FRANCHISES);
   const [players, setPlayers] = useState<Player[]>(INITIAL_PLAYERS);
@@ -259,8 +269,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const cloud = isSupabaseConfigured();
 
   const applySyncedState = useCallback((syncData: Record<string, unknown>) => {
-    if (syncData.franchises) setFranchises(syncData.franchises as Franchise[]);
-    if (syncData.players) setPlayers(syncData.players as Player[]);
+    setLotId(syncData.lotId as string | undefined);
+    setNominations((syncData.nominations ?? {}) as Record<string,string[]>);
+    if (syncData.franchises) setFranchises((syncData.franchises as Franchise[]).map(f => {
+      const current = INITIAL_FRANCHISES.find(t=>t.id===f.id);
+      return current ? {...f,name:current.name,shortName:current.shortName,logo:current.logo} : f;
+    }));
+    if (syncData.players) setPlayers((syncData.players as Player[]).map(p =>
+      p.profileSource ? p : {...p, stats: undefined, photoUrl: ""}));
     if (syncData.auctionStatus) setAuctionStatus(syncData.auctionStatus as AuctionStatus);
     if (typeof syncData.currentPlayerIndex === "number") setCurrentPlayerIndex(syncData.currentPlayerIndex);
     if (syncData.currentBids) setCurrentBids(syncData.currentBids as Bid[]);
@@ -318,7 +334,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!roomReady || !authReady) return;
     if (!dirty.current && revision.current !== 0) return;
     const state = {
-      franchises, players, auctionStatus, currentPlayerIndex, currentBids, franchiseStatuses,
+      lotId, nominations, franchises, players, auctionStatus, currentPlayerIndex, currentBids, franchiseStatuses,
       settings, rulePreset, tradeOffers, eventLogs, rtmState, timer, timerExpiresAt, isTimerRunning,
       messages: messages.filter(m => m.channel === "spectators"),
     };
@@ -357,7 +373,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         applyRoom(saved, true);
       }
     });
-  }, [saveCycle, roomReady, authReady, role, cloud, franchises, players, auctionStatus, currentPlayerIndex,
+  }, [lotId, nominations, saveCycle, roomReady, authReady, role, cloud, franchises, players, auctionStatus, currentPlayerIndex,
     currentBids, franchiseStatuses, settings, rulePreset, tradeOffers, eventLogs, rtmState,
     timer, timerExpiresAt, isTimerRunning, messages, applyRoom, refreshRoom]);
 
@@ -413,6 +429,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const demoTeam = sessionStorage.getItem(AUTH_SESSION_KEY);
         if (new URLSearchParams(location.search).get("role") === "spectator") {
           sessionStorage.removeItem(AUTH_SESSION_KEY);
+        } else if (demoTeam === "demo-host") {
+          setRole("admin");
         } else if (demoTeam && INITIAL_FRANCHISES.some(f => f.id === demoTeam)) {
           setRole("team_owner");
           setAuthenticatedFranchiseId(demoTeam);
@@ -461,12 +479,46 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [cloud, restoreRole, applySyncedState, applyRoom, refreshRoom]);
 
-  // Keep the clock and the current bid consistent if Realtime disconnects.
+  // Realtime carries changes. Check the revision even when a socket silently
+  // drops a large update. Only the database advances a live cloud room.
   useEffect(() => {
-    if (!cloud || isCloudConnected) return;
-    const poll = setInterval(() => { void refreshRoom(); }, 5000);
-    return () => clearInterval(poll);
-  }, [cloud, isCloudConnected, refreshRoom]);
+    const client = getSupabase();
+    if (!client || !cloud) return;
+    let active = true, busy = false;
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      const start = Date.now();
+      try {
+        const { data, error } = await client.rpc("psl_tick");
+        if (!active) return;
+        if (error || !data) {
+          setSyncError(error?.message || "Auction clock unavailable.");
+          return;
+        }
+        const end = Date.now();
+        if (end - start < 2000) setClockOffset(Math.round(data.nowMs - (start + end) / 2));
+        if (Number(data.revision) > revision.current) await refreshRoom();
+      } finally { busy = false; }
+    };
+    void check();
+    const poll = setInterval(check, ["Live","Scheduled"].includes(auctionStatus) ? 1000 : 5000);
+    window.addEventListener("focus",check);
+    window.addEventListener("online",check);
+    return () => {
+      active = false;
+      clearInterval(poll);
+      window.removeEventListener("focus",check);
+      window.removeEventListener("online",check);
+    };
+  }, [cloud, auctionStatus, refreshRoom]);
+
+  useEffect(() => {
+    if (!cloud && authenticatedFranchiseId) {
+      try { setWatchlists(JSON.parse(sessionStorage.getItem("wishlist-" + authenticatedFranchiseId) || "[]")); }
+      catch { setWatchlists([]); }
+    }
+  }, [cloud,authenticatedFranchiseId]);
 
   // Private state has a separate lifecycle and never enters the room snapshot.
   useEffect(() => {
@@ -507,7 +559,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const teamAction = async (action: string, payload: Record<string, unknown>) => {
     const client = getSupabase();
     if (!client || role === "spectator") return { success: false, message: "Sign in first." };
-    const { data, error } = await client.rpc("psl_team_action", { p_action: action, p_data: payload });
+    const { data, error } = await client.rpc("psl_team_action", { p_action: action, p_data: { ...payload, lotId } });
     if (error || !data) {
       const message = error?.message || "Action failed. Please retry.";
       setSyncError(message);
@@ -519,7 +571,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   // Derived current player, highest bid, and active franchise
-  const currentPlayer = players[currentPlayerIndex] || null;
+  const currentPlayer = ["Ready","Configuration","Draft"].includes(auctionStatus)
+    ? players.find(p => p.status === "upcoming") ?? null
+    : auctionStatus === "Completed" ? null : players[currentPlayerIndex] || null;
   const highestBid = currentBids.length > 0 ? currentBids[currentBids.length - 1] : null;
   const activeFranchise = authenticatedFranchiseId
     ? franchises.find((f) => f.id === authenticatedFranchiseId)
@@ -605,6 +659,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
     if (error) return { success: false, message: error.message };
     return { success: true, message: "If this email has an account, a password reset link is on its way." };
+  };
+
+  const demoHost = () => {
+    if (cloud || role !== "spectator") return;
+    sessionStorage.setItem(AUTH_SESSION_KEY, "demo-host");
+    setRole("admin");
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
@@ -696,7 +756,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const newPlayer: Player = {
       id,
       name: newPlayerData.name || "Custom Player",
-      photoUrl: newPlayerData.photoUrl || "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png",
+      photoUrl: newPlayerData.photoUrl || "",
       nationality: newPlayerData.nationality || "Pakistan",
       isOverseas: Boolean(newPlayerData.isOverseas),
       age: newPlayerData.age || 25,
@@ -708,17 +768,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       currentPrice: newPlayerData.basePrice || 7000000,
       status: "upcoming",
       auctionRound: 1,
-      stats: newPlayerData.stats || {
-        matches: 20,
-        runs: 350,
-        battingAverage: 25.0,
-        strikeRate: 130.0,
-        wickets: 15,
-        economyRate: 8.2,
-      },
-      hasPlayedPSL: true,
-      statsType: "T20",
-      cricinfoUrl: `https://www.espncricinfo.com/cricketers/${(newPlayerData.name || "").toLowerCase().replace(/\s+/g, "-")}`,
+      stats: newPlayerData.profileSource ? newPlayerData.stats : undefined,
+      profileSource: newPlayerData.profileSource,
     };
 
     const updatedPlayers = [...players, newPlayer];
@@ -905,6 +956,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const current = players[currentPlayerIndex];
       if (role !== "admin" || auctionStatus !== "Live" || rtmState || current?.status !== "upcoming") return;
 
+      if (cloud) {
+        setTimerExpiresAt(1);
+        markChanged();
+        return;
+      }
       const finalBid = winningBidParam !== undefined ? winningBidParam : (currentBids.length > 0 ? currentBids[currentBids.length - 1] : null);
       if (forceSold && !finalBid) return;
       const isSold = forceSold !== undefined ? forceSold : !!finalBid;
@@ -923,7 +979,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (
             originalFranchise &&
             (originalFranchise.rtmCardsLeft ?? 2) > 0 &&
-            validateBid(finalBid.amount, current, originalFranchise, null, players, settings.minSquadSize, settings.maxSquadSize).valid
+            validateBid(finalBid.amount, current, originalFranchise, null, players, settings.minSquadSize, settings.maxSquadSize, 6000000, settings).valid
           ) {
             const newRtm: RtmState = {
               active: true,
@@ -987,9 +1043,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   useEffect(() => {
-    if (role !== "admin" || auctionStatus !== "Live" || isTimerRunning || rtmState ||
+    if (cloud || role !== "admin" || auctionStatus !== "Live" || isTimerRunning || rtmState ||
         !currentPlayer || !["sold", "unsold"].includes(currentPlayer.status)) return;
-    const timeout = setTimeout(goToNextPlayer, 4000);
+    const timeout = setTimeout(goToNextPlayer, 1000);
     return () => clearTimeout(timeout);
   }, [role, auctionStatus, isTimerRunning, rtmState, currentPlayer, goToNextPlayer]);
 
@@ -1059,14 +1115,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const canActFor = (id?: string | null) => Boolean(id) &&
     (role === "admin" || (role === "team_owner" && id === authenticatedFranchiseId));
   const rtmAction = (action: string, amount?: number) => teamAction(action, {
-    franchiseId: authenticatedFranchiseId, stage: rtmState?.stage, playerId: rtmState?.playerId, amount,
+    franchiseId: action === "raise" ? rtmState?.highestBidderFranchiseId : rtmState?.originalFranchiseId, stage: rtmState?.stage, playerId: rtmState?.playerId, amount,
   });
 
   // RTM Action Handlers
   const exerciseRtm = () => {
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
-    if (role === "team_owner" && cloud) { void rtmAction("exercise"); return; }
+    if (cloud) { void rtmAction("exercise"); return; }
     const nextState: RtmState = {
       ...rtmState,
       stage: "awaiting_raise",
@@ -1091,7 +1147,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const declineRtmInitial = () => {
     if (!rtmState || rtmState.stage !== "prompt_rtm") return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
-    if (role === "team_owner" && cloud) { void rtmAction("decline"); return; }
+    if (cloud) { void rtmAction("decline"); return; }
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined RTM for ${currentPlayer?.name}. Selling to ${rtmState.highestBidderFranchiseName}.`,
@@ -1112,9 +1168,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     const bidder = franchises.find(f => f.id === rtmState.highestBidderFranchiseId);
     if (!bidder || !currentPlayer || !canActFor(bidder.id)) return { success: false, message: "Highest bidder required." };
-    const check = validateBid(newAmount, currentPlayer, bidder, rtmState.initialBidAmount, players, settings.minSquadSize, settings.maxSquadSize);
+    if (newAmount <= rtmState.initialBidAmount) return { success: false, message: "Enter a higher final price." };
+    const check = validateBid(newAmount, currentPlayer, bidder, null, players, settings.minSquadSize, settings.maxSquadSize, 6000000, settings);
     if (!check.valid) return { success: false, message: check.reason! };
-    if (role === "team_owner" && cloud) return rtmAction("raise", newAmount);
+    if (cloud) return rtmAction("raise", newAmount);
 
     const nextState: RtmState = {
       ...rtmState,
@@ -1143,11 +1200,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const acceptRtmFinal = () => {
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
-    if (role === "team_owner" && cloud) { void rtmAction("match"); return; }
+    if (cloud) { void rtmAction("match"); return; }
     const current = players.find((p) => p.id === rtmState.playerId);
     if (current) {
       const original = franchises.find(f => f.id === rtmState.originalFranchiseId);
-      if (!original || !validateBid(rtmState.revisedBidAmount, current, original, null, players, settings.minSquadSize, settings.maxSquadSize).valid) {
+      if (!original || !validateBid(rtmState.revisedBidAmount, current, original, null, players, settings.minSquadSize, settings.maxSquadSize, 6000000, settings).valid) {
         setSyncError("This franchise cannot afford the revised bid.");
         return;
       }
@@ -1158,7 +1215,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const declineRtmFinal = () => {
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
     if (!canActFor(rtmState.originalFranchiseId) || rtmState.decision) return;
-    if (role === "team_owner" && cloud) { void rtmAction("decline"); return; }
+    if (cloud) { void rtmAction("decline"); return; }
     addLog(
       "rtm",
       `${rtmState.originalFranchiseName} declined to match PKR ${(rtmState.revisedBidAmount / 10000000).toFixed(2)} Cr. Sold to ${rtmState.highestBidderFranchiseName}!`,
@@ -1226,10 +1283,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Master Synchronized Timer Tick (Wall-Clock Epoch Based)
   useEffect(() => {
     if (auctionStatus === "Live" && isTimerRunning) {
+      let lastSecond = -1;
       const interval = setInterval(() => {
         if (!timerExpiresAt) return;
         const now = Date.now();
-        const remaining = Math.max(0, Math.ceil((timerExpiresAt - now) / 1000));
+        const remaining = Math.max(0, Math.ceil((timerExpiresAt - now - clockOffset) / 1000));
+        if (remaining === lastSecond) return;
+        lastSecond = remaining;
         setTimer(remaining);
 
         if (remaining <= 5 && remaining > 0) {
@@ -1238,7 +1298,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           soundEngine.playTickSound(false);
         }
 
-        if (role === "admin" && remaining <= 0) {
+        if (!cloud && role === "admin" && remaining <= 0) {
           if (lastFinalizedIdxRef.current !== currentPlayerIndex) {
             lastFinalizedIdxRef.current = currentPlayerIndex;
             setIsTimerRunning(false);
@@ -1250,11 +1310,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return () => clearInterval(interval);
     }
-  }, [auctionStatus, isTimerRunning, timerExpiresAt, currentPlayerIndex, finalizePlayer]);
+  }, [auctionStatus, isTimerRunning, timerExpiresAt, currentPlayerIndex, finalizePlayer, clockOffset, role, cloud]);
 
   // Real-time automatic skip/out rule check
   useEffect(() => {
-    if (role !== "admin" || auctionStatus !== "Live" || !isTimerRunning || !currentPlayer) return;
+    if (cloud || role !== "admin" || auctionStatus !== "Live" || !isTimerRunning || !currentPlayer) return;
 
     const currentLeadingFranchiseId = highestBid ? highestBid.franchiseId : null;
     const eligibleFranchises = franchises.filter((f) => {
@@ -1326,7 +1386,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       players,
       settings.minSquadSize,
       settings.maxSquadSize,
-      6000000
+      6000000, settings
     );
 
     if (!validation.valid) {
@@ -1360,9 +1420,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { success: false, message: "Countdown timer has expired for this player. No late bids allowed." };
     }
 
-    // Reset or extend timer: Reset to 10 seconds when a valid bid arrives during final 10 seconds
-    const newTimerVal = currentRemaining <= 10 ? 10 : Math.max(currentRemaining, 10);
-    const newExpiresAt = Date.now() + newTimerVal * 1000;
+    // Match the configured late-bid window.
+    const newTimerVal = Math.max(currentRemaining, settings.timerResetSeconds);
+    const newExpiresAt = Math.max(timerExpiresAt ?? 0,Date.now()+settings.timerResetSeconds*1000);
 
     setTimer(newTimerVal);
     setTimerExpiresAt(newExpiresAt);
@@ -1416,7 +1476,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     if (
-      role !== "admin" || auctionStatus !== "Live" ||
+      cloud || role !== "admin" || auctionStatus !== "Live" ||
       !isTimerRunning ||
       settings.botBiddingEnabled === false ||
       rtmState?.active ||
@@ -1525,7 +1585,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // --- Automatic RTM 30-Second Countdown & Auto-Decline Engine ---
   useEffect(() => {
-    if (role !== "admin" || !rtmState?.active || !currentPlayer) return;
+    if (cloud || role !== "admin" || !rtmState?.active || !currentPlayer) return;
     if (rtmState.decision) {
       const match = rtmState.decision === "match";
       completePlayerSale(currentPlayer, match ? rtmState.originalFranchiseId : rtmState.highestBidderFranchiseId,
@@ -1540,7 +1600,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (now >= rtmState.expiresAt) {
         clearInterval(expiryInterval);
         if (rtmState.stage === "awaiting_raise") {
-          completePlayerSale(currentPlayer, rtmState.originalFranchiseId, rtmState.initialBidAmount, true);
+          completePlayerSale(currentPlayer, rtmState.highestBidderFranchiseId, rtmState.initialBidAmount, false);
         } else if (rtmState.stage === "prompt_rtm") {
           addLog("rtm", `RTM 30-second timer expired without response. Auto-declined!`);
           declineRtmInitial();
@@ -1622,8 +1682,21 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     markChanged();
   };
 
+  const nominate = (id: string, selected: boolean) => {
+    const team = authenticatedFranchiseId;
+    if (!team || role !== "team_owner" || auctionStatus !== "Completed" || settings.reEnterUnsoldRule !== "selected") return;
+    if (cloud) { void teamAction("nominate", {franchiseId: team, playerId: id, selected}); return; }
+    const ids = new Set(nominations[team]);
+    selected ? ids.add(id) : ids.delete(id);
+    setNominations({...nominations, [team]: Array.from(ids)});
+    markChanged();
+  };
+
   const reEnterUnsoldPlayers = (selectedPlayerIds?: string[], discountPercent: number = 0) => {
-    if (role !== "admin" || rtmState || currentBids.length || !players.some(p => p.status === "unsold")) return;
+    if (role !== "admin" || auctionStatus !== "Completed" || settings.reEnterUnsoldRule === "none" ||
+        !players.some(p => p.status === "unsold" && (!selectedPlayerIds || selectedPlayerIds.includes(p.id)))) return;
+    if (settings.reEnterUnsoldRule === "selected" && !selectedPlayerIds?.length) return;
+    setNominations({});
     const updatedPlayers = players.map((p) => {
       const shouldReEnter =
         p.status === "unsold" &&
@@ -1665,9 +1738,31 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     markChanged();
   };
 
-  const startAuction = () => {
+  const cancelSchedule = () => {
+    if (role !== "admin" || auctionStatus !== "Scheduled") return;
+    setAuctionStatus("Ready");
+    setSettings({...settings, scheduledStartTime: ""});
+    markChanged();
+  };
+
+  useEffect(() => {
+    if (cloud || auctionStatus !== "Scheduled" || role !== "admin" || !settings.scheduledStartTime) return;
+    const at = Date.parse(settings.scheduledStartTime);
+    const job = setInterval(() => {
+      if (Date.now() < at) return;
+      clearInterval(job);
+      setAuctionStatus("Live");
+      setTimerExpiresAt(Date.now() + settings.defaultTimerSeconds * 1000);
+      setIsTimerRunning(true);
+      markChanged();
+    },250);
+    return () => clearInterval(job);
+  }, [auctionStatus, role, cloud, settings, markChanged]);
+
+  const startAuction = () => schedule("");
+  const schedule = (iso: string) => {
     if (role !== "admin") return;
-    if (auctionStatus === "Live" || rtmState) return;
+    if (["Scheduled","Live","Completed"].includes(auctionStatus) || rtmState) return;
     if (auctionStatus === "Paused") return resumeAuction();
     let currentPool = players;
     if (settings.playerOccurrenceOrder === "random") {
@@ -1687,13 +1782,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setCurrentPlayerIndex(first);
     setCurrentBids([]);
     setFranchiseStatuses({});
-    setAuctionStatus("Live");
-    setIsTimerRunning(true);
+    if (iso && !(Date.parse(iso) > Date.now() + clockOffset)) return setSyncError("Choose a future start time.");
+    setSettings({...settings, scheduledStartTime: iso});
+    setAuctionStatus(iso ? "Scheduled" : "Live");
+    setIsTimerRunning(!iso);
     setTimer(duration);
-    setTimerExpiresAt(expiresAt);
+    setTimerExpiresAt(iso ? null : expiresAt);
     lastFinalizedIdxRef.current = null;
-    addLog("start", "Live Player Auction started!");
-    soundEngine.speakAnnouncement("The PSL Mock Auction is now live! Bidding has commenced.");
+    addLog("start", iso ? "Scheduled for " + iso : "Auction started");
+    if (!iso) soundEngine.speakAnnouncement("The PSL Mock Auction is now live! Bidding has commenced.");
 
     markChanged();
   };
@@ -1722,42 +1819,23 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     markChanged();
   };
 
-  const startRoundTwo = () => {
-    if (role !== "admin" || rtmState || currentBids.length) return;
-    const unsoldPlayers = players.filter((p) => p.status === "unsold");
-    if (unsoldPlayers.length === 0) return;
+  const startRoundTwo = () => reEnterUnsoldPlayers(undefined, settings.unsoldDiscountPercent);
 
-    const updatedPlayers = players.map((p) => {
-      if (p.status === "unsold") {
-        return {
-          ...p,
-          status: "upcoming" as const,
-          auctionRound: 2,
-          basePrice: Math.round(p.basePrice * 0.8),
-          currentPrice: Math.round(p.basePrice * 0.8),
-        };
-      }
-      return p;
+  const setPool = (list: Player[]) => {
+    if (role !== "admin" || auctionStatus !== "Ready" || !list.length) return;
+    const retained = players.filter(p => p.status !== "upcoming");
+    const keys = new Set(retained.map(p => p.name.trim().toLowerCase()));
+    const ids = new Set(retained.map(p => p.id));
+    const next = list.filter(p => {
+      const key = p.name.trim().toLowerCase();
+      if (p.status !== "upcoming" || !key || keys.has(key) || ids.has(p.id)) return false;
+      keys.add(key);
+      ids.add(p.id);
+      return true;
     });
-
-    const firstUnsoldIdx = updatedPlayers.findIndex((p) => p.status === "upcoming");
-    const targetIdx = firstUnsoldIdx !== -1 ? firstUnsoldIdx : 0;
-    const duration = settings.defaultTimerSeconds || 30;
-    const expiresAt = Date.now() + duration * 1000;
-
-    setPlayers(updatedPlayers);
-    setCurrentPlayerIndex(targetIdx);
-    setCurrentBids([]);
-    setFranchiseStatuses({});
-    setTimer(duration);
-    setTimerExpiresAt(expiresAt);
-    setAuctionStatus("Live");
-    setIsTimerRunning(true);
-    lastFinalizedIdxRef.current = null;
-
-    addLog("round2", "Second Auction Round initiated for Unsold Players!");
-    soundEngine.speakAnnouncement("Second auction round has commenced for unsold players!");
-
+    setPlayers([...next, ...retained]);
+    setCurrentPlayerIndex(0);
+    addLog("admin", next.length + " players queued");
     markChanged();
   };
 
@@ -1765,11 +1843,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (role !== "admin") return;
     setAnnouncementOverlay(null);
     setFranchises(INITIAL_FRANCHISES.map(team => ({
-      ...team, initialPurse: settings.totalPursePerTeam, remainingPurse: settings.totalPursePerTeam,
+      ...team, isClaimed:franchises.find(f=>f.id===team.id)?.isClaimed,
+      ownerName:franchises.find(f=>f.id===team.id)?.ownerName??"", initialPurse: settings.totalPursePerTeam, remainingPurse: settings.totalPursePerTeam,
       minSquadSize: settings.minSquadSize, maxSquadSize: settings.maxSquadSize,
       rtmCardsLeft: settings.rtmCardsPerFranchise, initialRtmCards: settings.rtmCardsPerFranchise,
     })));
     setPlayers(INITIAL_PLAYERS);
+    setNominations({});
+    setSettings({...settings,scheduledStartTime:""});
     setCurrentPlayerIndex(0);
     setCurrentBids([]);
     setFranchiseStatuses({});
@@ -1791,7 +1872,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const p: Player = {
       id,
       name: newPlayer.name || "Unknown Player",
-      photoUrl: newPlayer.photoUrl || "https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?w=400",
+      photoUrl: newPlayer.photoUrl || "",
       nationality: newPlayer.nationality || "Pakistan",
       isOverseas: !!newPlayer.isOverseas,
       age: newPlayer.age || 25,
@@ -1803,7 +1884,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       currentPrice: newPlayer.basePrice || 11000000,
       status: "upcoming",
       auctionRound: 1,
-      isUnder23: newPlayer.isUnder23 || (newPlayer.age ? newPlayer.age <= 23 : false),
+      isUnder23: newPlayer.isUnder23 || (newPlayer.age ? newPlayer.age < 23 : false),
       isUncapped: newPlayer.isUncapped || false,
       stats: newPlayer.stats,
     };
@@ -1864,8 +1945,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (role !== "admin" || !["Ready", "Draft", "Configuration"].includes(auctionStatus)) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     const player = players.find((p) => p.id === playerId);
-    if (!franchise || !player || player.status !== "upcoming" || !Number.isSafeInteger(price) ||
-        price <= 0 || price > franchise.remainingPurse || franchise.squadCount >= settings.maxSquadSize) return;
+    if (!franchise || !player?.isOverseas || player.status !== "upcoming" ||
+      players.filter(p=>p.isDirectSigning && p.soldToFranchiseId===franchiseId).length >= settings.maxDirectForeignSignings)
+      return setSyncError("Check the direct signing limit and player availability.");
+    const allowed = validateBid(price,{...player,basePrice:1},franchise,null,players,settings.minSquadSize,settings.maxSquadSize,6000000,settings);
+    if (!allowed.valid) return setSyncError(allowed.reason || "Signing unavailable.");
 
     const updatedPlayers = players.map((p) =>
       p.id === playerId
@@ -1944,7 +2028,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           updatedPlayers.push({
             id: corePlayer.id,
             name: corePlayer.name,
-            photoUrl: corePlayer.photoUrl || "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png",
+            photoUrl: corePlayer.photoUrl || "",
             nationality: corePlayer.nationality,
             isOverseas: corePlayer.isOverseas,
             age: corePlayer.age,
@@ -1986,10 +2070,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         players.filter(p => p.isRetained && p.soldToFranchiseId === franchiseId).length >= settings.maxRetentions ||
         players.some(p => p.status !== "upcoming" && p.name.trim().toLowerCase() === pslPlayer.name.trim().toLowerCase())) return;
 
-    if (franchise.remainingPurse < pslPlayer.pricePKR) {
-      alert(`${franchise.name} does not have sufficient purse for PKR ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr!`);
-      return;
-    }
+    const candidate = players.find(p=>p.name.toLowerCase()===pslPlayer.name.toLowerCase()) ??
+      INITIAL_PLAYERS.find(p=>p.id===pslPlayer.id);
+    if (!candidate) return;
+    const allowed = validateBid(pslPlayer.pricePKR,{...candidate,basePrice:1},franchise,null,players,
+      settings.minSquadSize,settings.maxSquadSize,6000000,settings);
+    if (!allowed.valid) return setSyncError(allowed.reason || "Retention unavailable.");
 
     const updatedFranchises = franchises.map((f) =>
       f.id === franchiseId
@@ -2023,7 +2109,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       updatedPlayers.push({
         id: pslPlayer.id,
         name: pslPlayer.name,
-        photoUrl: pslPlayer.photoUrl || "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png",
+        photoUrl: pslPlayer.photoUrl || "",
         nationality: pslPlayer.nationality,
         isOverseas: pslPlayer.isOverseas,
         age: pslPlayer.age,
@@ -2070,7 +2156,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const next = own.some(item => item.playerId === playerId)
       ? own.filter(item => item.playerId !== playerId)
       : [...own, { franchiseId, playerId, maxIntendedBid: maxBid, notes, priority, addedAt: Date.now() }];
-    if (!cloud) return setWatchlists(next);
+    if (!cloud) {
+      sessionStorage.setItem("wishlist-" + franchiseId, JSON.stringify(next));
+      return setWatchlists(next);
+    }
     if (!watchlistReady) return setSyncError("Watchlist is loading. Please retry.");
     setWatchlistReady(false);
     const version = authVersion.current;
@@ -2107,7 +2196,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       squad.push(team === from ? incoming : outgoing);
       const reserve = Math.max(0, settings.minSquadSize - squad.length) * 6000000;
       return team.remainingPurse + (team === from ? -cash : cash) >= reserve &&
-        squad.filter(p => p.isOverseas).length <= getMaxOverseasForSquadSize(squad.length);
+        squad.filter(p => p.isOverseas).length <= (settings.maxOverseas ?? getMaxOverseasForSquadSize(squad.length)) &&
+        squad.filter(p=>p.isUnder23 && p.isUncapped).length + settings.maxSquadSize - squad.length >= settings.minUncappedU23Squad &&
+        squad.filter(p=>p.category==="Emerging").length + settings.maxSquadSize - squad.length >= (settings.minEmerging??0);
     });
   };
 
@@ -2155,13 +2246,20 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const updateSettings = (newSettings: Partial<AuctionSettings>) => {
-    if (role !== "admin") return false;
+    if (role !== "admin" || auctionStatus !== "Ready") return false;
     const updated = { ...settings, ...newSettings };
     const delta = updated.totalPursePerTeam - settings.totalPursePerTeam;
     const cards = updated.rtmCardsPerFranchise - settings.rtmCardsPerFranchise;
-    if (updated.defaultTimerSeconds < 1 || updated.minSquadSize < 1 || updated.maxSquadSize < updated.minSquadSize ||
+    if ([updated.defaultTimerSeconds,updated.timerResetSeconds,updated.minSquadSize,updated.maxSquadSize,updated.totalPursePerTeam,updated.rtmCardsPerFranchise,updated.minEmerging ?? 0,updated.maxOverseas ?? 0,updated.minUncappedU23Squad,updated.minUncappedU23PlayingXI,updated.maxRetentions].some(n => !Number.isSafeInteger(n) || n < 0)
+        || Math.max(updated.minUncappedU23Squad,updated.minEmerging ?? 0) > updated.maxSquadSize
+        || updated.minOverseasPlayingXI > updated.maxOverseasPlayingXI
+        || (updated.maxOverseas ?? 7) < updated.minOverseasPlayingXI
+        || !Number.isSafeInteger(updated.maxDirectForeignSignings) || updated.maxDirectForeignSignings < 0
+        || !updated.name.trim() || !updated.roomCode.trim()
+        || updated.minUncappedU23PlayingXI > 11 || updated.defaultTimerSeconds < 1 || updated.minSquadSize < 1 || updated.maxSquadSize < updated.minSquadSize ||
         updated.totalPursePerTeam <= 0 || updated.rtmCardsPerFranchise < 0 ||
-        franchises.some(f => f.remainingPurse + delta < 0 || f.squadCount > updated.maxSquadSize ||
+        franchises.some(f => players.filter(p=>p.soldToFranchiseId===f.id && p.isOverseas).length > (updated.maxOverseas??7) ||
+          f.remainingPurse + delta < 0 || f.squadCount > updated.maxSquadSize ||
           (f.rtmCardsLeft ?? settings.rtmCardsPerFranchise) + cards < 0)) {
       setSyncError("Check the timer, squad sizes, spent purse and RTM cards.");
       return false;
@@ -2172,6 +2270,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       initialRtmCards: updated.rtmCardsPerFranchise,
       rtmCardsLeft: (f.rtmCardsLeft ?? settings.rtmCardsPerFranchise) + cards,
     })));
+    setRulePresetState(updated.rulePreset);
     setSettings(updated);
     addLog("admin", "Auction settings modified.");
     markChanged();
@@ -2181,7 +2280,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   return (
     <AuctionContext.Provider
       value={{
-        role,
+        role, clockOffset, nominations, nominate, schedule, cancelSchedule, demoHost, setPool,
         accountEmail,
         authenticatedFranchiseId,
         activeFranchise,

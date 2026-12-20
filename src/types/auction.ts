@@ -6,7 +6,7 @@ export type PlayerCategory = 'Platinum' | 'Diamond' | 'Gold' | 'Silver' | 'Emerg
 
 export type PlayerRole = 'Batter' | 'Bowler' | 'All-Rounder' | 'Wicketkeeper';
 
-export type AuctionStatus = 'Draft' | 'Configuration' | 'Ready' | 'Live' | 'Paused' | 'Completed' | 'Cancelled';
+export type AuctionStatus = 'Draft' | 'Configuration' | 'Ready' | 'Scheduled' | 'Live' | 'Paused' | 'Completed' | 'Cancelled';
 
 export type PlayerAuctionState = 'upcoming' | 'live' | 'sold' | 'unsold' | 'retained' | 'direct_signing';
 
@@ -48,6 +48,8 @@ export interface Player {
   soldToFranchiseId?: string;
   soldPrice?: number;
   stats?: PlayerStats;
+  profileSource?: string;
+  profileCheckedAt?: string;
   auctionRound?: number;
   isDirectSigning?: boolean;
   isRetained?: boolean;
@@ -122,6 +124,8 @@ export interface AuctionSettings {
   minOverseasPlayingXI: number;
   maxOverseasPlayingXI: number;
   minUncappedU23Squad: number;
+  minEmerging?: number;
+  maxOverseas?: number;
   minUncappedU23PlayingXI: number;
   maxRetentions: number;
   maxDirectForeignSignings: number;

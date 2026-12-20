@@ -1,4 +1,5 @@
 "use client";
+import { Portrait } from "@/components/PlayerProfile";
 
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
@@ -31,7 +32,7 @@ export default function FranchiseDashboardPage() {
     franchises,
     players,
     eventLogs,
-    themeMode,
+    themeMode,settings,
     savePlayingXI,
   } = useAuction();
 
@@ -244,11 +245,11 @@ export default function FranchiseDashboardPage() {
                 <Sparkles className="w-4 h-4" /> {franchise.rtmCardsLeft ?? 2} RTM
               </span>
               <span className="text-sm font-bold text-cyan-500">
-                {overseasPlayers.length}/{franchise.maxOverseas} Overseas
+                {overseasPlayers.length}/{settings.maxOverseas??franchise.maxOverseas} Overseas
               </span>
             </div>
             <span className={`text-[10px] mt-1 block ${isDark ? "text-slate-500" : "text-slate-600"}`}>
-              Domestic: {domesticPlayers.length} • U-23: {u23Players.length}/2
+              Domestic: {domesticPlayers.length} • U-23: {u23Players.length}/{settings.minUncappedU23Squad}
             </span>
           </div>
         </div>
@@ -378,7 +379,7 @@ export default function FranchiseDashboardPage() {
           <div>
             <h3 className="text-base font-black">Official Squad Players ({squad.length})</h3>
             <p className={`text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
-              Click any player to inspect verified career stats, Cricinfo profile, and category history.
+              Click any player to inspect available career stats and player details.
             </p>
           </div>
         </div>
@@ -414,15 +415,7 @@ export default function FranchiseDashboardPage() {
                     <td className="p-3">
                       <div className="flex items-center gap-2.5">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={p.photoUrl}
-                          alt={p.name}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src =
-                              "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-                          }}
-                          className="w-8 h-8 rounded-lg object-cover object-top border border-slate-700 shrink-0 bg-slate-950"
-                        />
+                        <Portrait player={p} size={42}/>
                         <span className="font-bold">{p.name}</span>
                       </div>
                     </td>

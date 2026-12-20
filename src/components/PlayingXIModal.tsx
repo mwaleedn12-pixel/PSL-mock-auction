@@ -109,10 +109,10 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
           </div>
 
           <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
-            <span className="text-[11px] text-slate-400 block">Overseas (3 to 4)</span>
+            <span className="text-[11px] text-slate-400 block">Overseas ({settings.minOverseasPlayingXI} to {settings.maxOverseasPlayingXI})</span>
             <span
               className={`text-lg font-black ${
-                overseasCount >= 3 && overseasCount <= 4 ? "text-emerald-400" : "text-amber-400"
+                overseasCount >= settings.minOverseasPlayingXI && overseasCount <= settings.maxOverseasPlayingXI ? "text-emerald-400" : "text-amber-400"
               }`}
             >
               {overseasCount} OS
@@ -120,16 +120,16 @@ export const PlayingXIModal: React.FC<PlayingXIModalProps> = ({
           </div>
 
           <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
-            <span className="text-[11px] text-slate-400 block">Uncapped U-23 in XI (Min 1)</span>
-            <span className={`text-lg font-black ${u23UncappedCount >= 1 ? "text-emerald-400" : "text-red-400"}`}>
-              {u23UncappedCount} / 1 min
+            <span className="text-[11px] text-slate-400 block">Uncapped U-23 in XI</span>
+            <span className={`text-lg font-black ${u23UncappedCount >= settings.minUncappedU23PlayingXI ? "text-emerald-400" : "text-red-400"}`}>
+              {u23UncappedCount} / {settings.minUncappedU23PlayingXI} min
             </span>
           </div>
 
           <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
-            <span className="text-[11px] text-slate-400 block">Squad U-23 Total (Min 2)</span>
-            <span className={`text-lg font-black ${squadU23UncappedTotal >= 2 ? "text-emerald-400" : "text-amber-400"}`}>
-              {squadU23UncappedTotal} / 2 min
+            <span className="text-[11px] text-slate-400 block">Squad U-23 Total</span>
+            <span className={`text-lg font-black ${squadU23UncappedTotal >= settings.minUncappedU23Squad ? "text-emerald-400" : "text-amber-400"}`}>
+              {squadU23UncappedTotal} / {settings.minUncappedU23Squad} min
             </span>
           </div>
         </div>

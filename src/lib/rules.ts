@@ -1,9 +1,10 @@
 import type { AuctionSettings, AuctionStatus, Franchise, Player } from "@/types/auction";
 
 export function formatPKR(amount: number): string {
+  if (amount % 10000 !== 0) return "PKR " + amount.toLocaleString("en-US");
   if (amount >= 10000000) {
     const crore = amount / 10000000;
-    return `PKR ${crore % 1 === 0 ? crore.toFixed(0) : crore.toFixed(2)} Cr`;
+    return `PKR ${crore % 1 === 0 ? crore.toFixed(0) : Number(crore.toFixed(3))} Cr`;
   }
   if (amount >= 100000) {
     const lakh = amount / 100000;
@@ -48,7 +49,7 @@ export function validateBid(
   allSquadPlayers: Player[],
   minSquadSize: number = 16,
   maxSquadSize: number = 20,
-  defaultBasePrice: number = 6000000 // 60 Lakh minimum base price
+  defaultBasePrice: number = 6000000, rules?: AuctionSettings
 ): { valid: boolean; reason?: string } {
   if (!Number.isSafeInteger(proposedBid) || proposedBid <= 0) return { valid: false, reason: "Enter a positive, whole PKR amount." };
   // Check minimum increment
@@ -83,7 +84,7 @@ export function validateBid(
   // Check dynamic overseas player limit (5 to 7 depending on projected squad size)
   if (player.isOverseas) {
     const projectedSquadSize = currentTeamSquad.length + 1;
-    const allowedOverseas = getMaxOverseasForSquadSize(projectedSquadSize);
+    const allowedOverseas = rules?.maxOverseas ?? getMaxOverseasForSquadSize(projectedSquadSize);
     const currentOverseas = currentTeamSquad.filter((p) => p.isOverseas).length;
 
     if (currentOverseas + 1 > allowedOverseas) {
@@ -92,6 +93,14 @@ export function validateBid(
         reason: `Overseas quota exceeded! Squad of ${projectedSquadSize} can have max ${allowedOverseas} overseas players (currently ${currentOverseas}).`
       };
     }
+  }
+
+  const squad = [...currentTeamSquad, player];
+  if (rules && Math.max(
+    rules.minUncappedU23Squad - squad.filter(p => p.isUnder23 && p.isUncapped).length,
+    (rules.minEmerging ?? 0) - squad.filter(p => p.category === "Emerging").length
+  ) > maxSquadSize - squad.length) {
+    return { valid: false, reason: "These slots are reserved for uncapped U23 or Emerging players." };
   }
 
   // Minimum reserve purse check:
@@ -146,6 +155,6 @@ export function validatePlayingXI(
 }
 
 export function tradesOpen(status: AuctionStatus, settings: AuctionSettings) {
-  if (status === "Live" || status === "Paused") return false;
+  if (status === "Live" || status === "Paused" || status === "Scheduled") return false;
   return status === "Completed" ? settings.allowTradesAfterAuction !== false : settings.allowTradesBeforeAuction !== false;
 }

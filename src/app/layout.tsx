@@ -5,7 +5,7 @@ import { AuctionLayoutShell } from "@/components/AuctionLayoutShell";
 
 export const metadata: Metadata = {
   title: "HBL PSL 12 Live Mock Auction Room",
-  description: "Official real-time virtual player auction room for HBL PSL 12 franchises with live bidding, authentic T20 stats, squad composition and interactive trade desk.",
+  description: "Real-time virtual player auction room for HBL PSL 12 franchises with live bidding, authentic T20 stats, squad composition and interactive trade desk.",
 };
 
 export default function RootLayout({
