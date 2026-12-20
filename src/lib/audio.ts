@@ -4,6 +4,9 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled: boolean = true;
   private voiceEnabled: boolean = true;
+  private speechQueue: string[] = [];
+  private isSpeaking = false;
+  private lastPhrases = new Map<string, string>();
 
   constructor() {
     // Lazy initialized on first user interaction to comply with browser autoplay policies
@@ -32,6 +35,11 @@ class SoundEngine {
 
   public setVoiceEnabled(val: boolean) {
     this.voiceEnabled = val;
+    if (!val) {
+      this.speechQueue = [];
+      this.isSpeaking = false;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
   }
 
   public isVoiceEnabled(): boolean {
@@ -170,6 +178,102 @@ class SoundEngine {
     } catch {}
   }
 
+  // Short original victory motifs, with a distinct melody for every franchise.
+  public playFranchiseAnthem(franchiseId?: string) {
+    if (!this.enabled) return;
+    const motifs: Record<string, number[]> = {
+      iu: [659.25, 783.99, 987.77, 783.99, 1174.66],
+      kk: [523.25, 659.25, 783.99, 1046.5, 783.99],
+      lq: [587.33, 739.99, 880, 1108.73, 880],
+      pz: [698.46, 880, 1046.5, 880, 1396.91],
+      qg: [493.88, 622.25, 739.99, 987.77, 739.99],
+      raw: [587.33, 698.46, 880, 1046.5, 1318.51],
+      ms: [523.25, 698.46, 880, 1046.5, 1318.51],
+      hhk: [554.37, 659.25, 830.61, 1108.73, 830.61],
+    };
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      const notes = motifs[franchiseId || ""] || [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      const start = this.ctx.currentTime + 0.08;
+      notes.forEach((frequency, index) => {
+        const at = start + index * 0.24;
+        const tone = this.ctx!.createOscillator();
+        const overtone = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        tone.type = "triangle";
+        overtone.type = "sine";
+        tone.frequency.setValueAtTime(frequency, at);
+        overtone.frequency.setValueAtTime(frequency * 2, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(index === notes.length - 1 ? 0.24 : 0.16, at + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + (index === notes.length - 1 ? 0.48 : 0.2));
+        tone.connect(gain);
+        overtone.connect(gain);
+        gain.connect(this.ctx!.destination);
+        tone.start(at);
+        overtone.start(at);
+        tone.stop(at + 0.5);
+        overtone.stop(at + 0.5);
+      });
+    } catch {}
+  }
+
+  public formatPriceForSpeech(amount: number) {
+    const safeAmount = Math.max(0, Math.round(amount / 50000) * 50000);
+    const crores = Math.floor(safeAmount / 10000000);
+    const lakhs = Math.round((safeAmount % 10000000) / 50000) / 2;
+    const parts: string[] = [];
+    if (crores > 0) parts.push(`${crores} crore`);
+    if (lakhs > 0) parts.push(`${lakhs} lakh`);
+    return parts.join(" and ") || "zero rupees";
+  }
+
+  private choosePhrase(key: string, phrases: string[]) {
+    const previous = this.lastPhrases.get(key);
+    const choices = phrases.filter((phrase) => phrase !== previous);
+    const phrase = choices[Math.floor(Math.random() * choices.length)] || phrases[0];
+    this.lastPhrases.set(key, phrase);
+    return phrase;
+  }
+
+  public announcePlayer(player: { name: string; category: string; primaryRole: string; nationality: string; basePrice: number }) {
+    const price = this.formatPriceForSpeech(player.basePrice);
+    const phrase = this.choosePhrase("player", [
+      "Coming up now: ${name}, a ${category} ${role} from ${country}. The bidding opens at ${price}.",
+      "Next on the block is ${name}. ${category}, ${role}, representing ${country}. Base price: ${price}.",
+      "Eyes on the arena. ${name} is up next, playing as a ${role} for ${country}. We start at ${price}.",
+    ]);
+    this.speakAnnouncement(phrase
+      .replaceAll("${name}", player.name)
+      .replaceAll("${category}", player.category)
+      .replaceAll("${role}", player.primaryRole)
+      .replaceAll("${country}", player.nationality)
+      .replaceAll("${price}", price));
+  }
+
+  public announceBid(playerName: string, franchiseName: string, amount: number) {
+    const price = this.formatPriceForSpeech(amount);
+    const phrase = this.choosePhrase(`bid:${playerName}:${franchiseName}`, [
+      `${price} from ${franchiseName} for ${playerName}!`,
+      `The bid is ${price}, with ${franchiseName} on ${playerName}!`,
+      `${franchiseName} steps in at ${price}. ${playerName} is still up for grabs!`,
+      `We have ${price} with ${franchiseName} on ${playerName}. Who wants to go higher?`,
+      `The bid moves to ${price}. ${franchiseName} leads for ${playerName}!`,
+    ]);
+    this.speakAnnouncement(phrase);
+  }
+
+  public announceSale(playerName: string, franchiseName: string, city: string, amount: number) {
+    const price = this.formatPriceForSpeech(amount);
+    const phrase = this.choosePhrase(`sold:${franchiseName}`, [
+      "Sold! ${player} goes to ${team} for ${price}!",
+      "It's ${city}'s moment! ${player} is sold to ${team} for ${price}!",
+      "Hammer down! ${team} has secured ${player} at ${price}!",
+    ]).replaceAll("${player}", playerName).replaceAll("${team}", franchiseName).replaceAll("${city}", city).replaceAll("${price}", price);
+    this.speakAnnouncement(phrase);
+  }
+
   // RTM Alert fanfare
   public playRtmAlert() {
     if (!this.enabled) return;
@@ -199,13 +303,33 @@ class SoundEngine {
     if (!this.voiceEnabled) return;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
-        window.speechSynthesis.cancel(); // clear previous speech
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 1.05;
-        utterance.pitch = 1.0;
-        utterance.volume = 0.9;
-        window.speechSynthesis.speak(utterance);
+        this.speechQueue.push(text);
+        this.playNextAnnouncement();
       } catch {}
+    }
+  }
+
+  private playNextAnnouncement() {
+    if (!this.voiceEnabled || this.isSpeaking || this.speechQueue.length === 0 || typeof window === "undefined") return;
+    const next = this.speechQueue.shift();
+    if (!next) return;
+    try {
+      const utterance = new SpeechSynthesisUtterance(next);
+      utterance.rate = 1.05;
+      utterance.pitch = 1.0;
+      utterance.volume = 0.9;
+      utterance.onend = () => {
+        this.isSpeaking = false;
+        this.playNextAnnouncement();
+      };
+      utterance.onerror = () => {
+        this.isSpeaking = false;
+        this.playNextAnnouncement();
+      };
+      this.isSpeaking = true;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      this.isSpeaking = false;
     }
   }
 }

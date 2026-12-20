@@ -121,7 +121,7 @@ interface AuctionContextType {
   deleteMessage: (messageId: string) => void;
 
   // Broadcast Overlay for Sold / Unsold celebrations
-  announcementOverlay: { type: "sold" | "unsold"; player: Player; franchise?: Franchise; amount?: number } | null;
+  announcementOverlay: { id?: string; expiresAt?: number; type: "sold" | "unsold"; player: Player; franchise?: Franchise; amount?: number } | null;
   dismissAnnouncementOverlay: () => void;
 
   // Theme Mode (Broadcast Dark default as requested vs Stadium Light)
@@ -203,6 +203,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [themeMode, setThemeMode] = useState<"broadcast_dark" | "stadium_light">("stadium_light");
   const [announcementOverlay, setAnnouncementOverlay] = useState<{
+    id?: string;
+    expiresAt?: number;
     type: "sold" | "unsold";
     player: Player;
     franchise?: Franchise;
@@ -245,6 +247,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const isHydratedRef = useRef<boolean>(false);
   const lastFinalizedIdxRef = useRef<number | null>(null);
+  const audioSyncRef = useRef<{ playerId: string | null; bidId: string | null }>({ playerId: null, bidId: null });
+  const lastCelebratedSaleRef = useRef<string | null>(null);
 
   // Reusable state synchronization applier
   const applySyncedState = useCallback((syncData: Record<string, unknown>) => {
@@ -264,6 +268,17 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (syncData.watchlists) setWatchlists(syncData.watchlists as WatchlistItem[]);
     if (syncData.tradeOffers) setTradeOffers(syncData.tradeOffers as TradeOffer[]);
     if (syncData.eventLogs) setEventLogs(syncData.eventLogs as AuctionEventLog[]);
+    if ("announcementOverlay" in syncData) {
+      const overlay = syncData.announcementOverlay as {
+        id?: string;
+        expiresAt?: number;
+        type: "sold" | "unsold";
+        player: Player;
+        franchise?: Franchise;
+        amount?: number;
+      } | null;
+      setAnnouncementOverlay(overlay?.expiresAt && overlay.expiresAt <= Date.now() ? null : overlay);
+    }
     if ("rtmState" in syncData) setRtmState(syncData.rtmState as RtmState | null);
     if (syncData.messages) {
       const publicMessages = syncData.messages as AuctionMessage[];
@@ -309,6 +324,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         isTimerRunning,
         messages,
         adminUser,
+        announcementOverlay,
       };
       try {
         const localState = isSupabaseConfigured()
@@ -357,6 +373,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     isTimerRunning,
     messages,
     adminUser,
+    announcementOverlay,
     role,
     authenticatedFranchiseId,
     watchlists,
@@ -415,6 +432,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
           if (typeof parsed.isTimerRunning === "boolean") setIsTimerRunning(parsed.isTimerRunning);
           if (parsed.rtmState !== undefined) setRtmState(parsed.rtmState);
+          if (parsed.announcementOverlay !== undefined) {
+            const overlay = parsed.announcementOverlay;
+            setAnnouncementOverlay(overlay?.expiresAt && overlay.expiresAt <= Date.now() ? null : overlay);
+          }
         } catch {}
       }
       isHydratedRef.current = true;
@@ -610,6 +631,49 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const activeFranchise = authenticatedFranchiseId
     ? franchises.find((f) => f.id === authenticatedFranchiseId)
     : undefined;
+
+  useEffect(() => {
+    if (!currentPlayer) return;
+    const latestBid = currentBids[currentBids.length - 1] || null;
+    if (auctionStatus !== "Live") {
+      if (auctionStatus === "Ready" || auctionStatus === "Completed" || auctionStatus === "Cancelled") {
+        audioSyncRef.current = { playerId: null, bidId: latestBid?.id || null };
+      } else if (audioSyncRef.current.playerId !== currentPlayer.id) {
+        audioSyncRef.current = { playerId: null, bidId: latestBid?.id || null };
+      }
+      return;
+    }
+
+    if (audioSyncRef.current.playerId !== currentPlayer.id) {
+      audioSyncRef.current = { playerId: currentPlayer.id, bidId: latestBid?.id || null };
+      soundEngine.announcePlayer(currentPlayer);
+      return;
+    }
+
+    if (latestBid && latestBid.id !== audioSyncRef.current.bidId) {
+      const isRaise = Boolean(audioSyncRef.current.bidId);
+      audioSyncRef.current.bidId = latestBid.id;
+      if (isRaise) soundEngine.playOutbidSound();
+      else soundEngine.playBidSound();
+      soundEngine.announceBid(currentPlayer.name, latestBid.franchiseName, latestBid.amount);
+    }
+  }, [auctionStatus, currentPlayer, currentBids, franchises]);
+
+  useEffect(() => {
+    if (announcementOverlay?.type !== "sold") return;
+    if (announcementOverlay.expiresAt && announcementOverlay.expiresAt <= Date.now()) return;
+    const saleId = announcementOverlay.id || `${announcementOverlay.player.id}:${announcementOverlay.franchise?.id}:${announcementOverlay.amount}`;
+    if (lastCelebratedSaleRef.current === saleId) return;
+    lastCelebratedSaleRef.current = saleId;
+    soundEngine.playGavelHammerSound();
+    soundEngine.playFranchiseAnthem(announcementOverlay.franchise?.id);
+    soundEngine.announceSale(
+      announcementOverlay.player.name,
+      announcementOverlay.franchise?.name || "franchise",
+      announcementOverlay.franchise?.city || "their city",
+      announcementOverlay.amount || announcementOverlay.player.soldPrice || announcementOverlay.player.basePrice
+    );
+  }, [announcementOverlay]);
 
   const loginWithAccount = async (email: string, password: string, expectedRole: "admin" | "team_owner") => {
     const client = getSupabase();
@@ -1011,13 +1075,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setIsTimerRunning(isLive);
       setTimerExpiresAt(expiresAt);
       lastFinalizedIdxRef.current = null;
-      if (isLive) {
-        soundEngine.speakAnnouncement(
-          `Next player: ${players[nextIdx].name}, category ${players[nextIdx].category}, base price ${(players[nextIdx].basePrice / 10000000).toFixed(2)} Crore.`
-        );
-      }
       broadcastSync({
         currentPlayerIndex: nextIdx,
+        announcementOverlay: null,
         currentBids: [],
         franchiseStatuses: {},
         timer: duration,
@@ -1044,11 +1104,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const completePlayerSale = useCallback(
     (playerToSell: Player, soldToFranchiseId: string, soldPrice: number, isRtmSale: boolean = false) => {
       const winningTeam = franchises.find((f) => f.id === soldToFranchiseId);
-      soundEngine.playGavelHammerSound();
-      soundEngine.playSoldFanfare();
-      soundEngine.speakAnnouncement(
-        `${playerToSell.name} sold to ${winningTeam?.name || "franchise"} for PKR ${(soldPrice / 10000000).toFixed(2)} Crore${isRtmSale ? " via Right to Match!" : "!"}`
-      );
 
       if (typeof window !== "undefined") {
         try {
@@ -1108,22 +1163,20 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setIsTimerRunning(false);
       setTimerExpiresAt(null);
 
-      // Trigger SOLD Celebration Overlay Banner
-      setAnnouncementOverlay({
+      // Broadcast the sale celebration so every connected auction screen plays it once.
+      const saleAnnouncement = {
+        id: `sale-${playerToSell.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        expiresAt: Date.now() + 6500,
         type: "sold",
         player: { ...playerToSell, soldPrice, soldToFranchiseId },
         franchise: winningTeam,
         amount: soldPrice,
-      });
-      soundEngine.playGavelHammerSound();
-      soundEngine.playSoldFanfare();
-      soundEngine.speakAnnouncement(
-        `Sold! ${playerToSell.name} sold to ${winningTeam?.name || soldToFranchiseId} for PKR ${(soldPrice / 10000000).toFixed(2)} Crore!`
-      );
-
+      } as const;
+      setAnnouncementOverlay(saleAnnouncement);
       broadcastSync({
         franchises: updatedFranchises,
         players: updatedPlayers,
+        announcementOverlay: saleAnnouncement,
         rtmState: null,
         isTimerRunning: false,
         timerExpiresAt: null,
@@ -1590,12 +1643,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       amount: proposedAmount,
       timestamp: Date.now(),
     };
-
-    if (highestBid && highestBid.franchiseId !== biddingFranchiseId) {
-      soundEngine.playOutbidSound();
-    } else {
-      soundEngine.playBidSound();
-    }
 
     // Timer expiration check: Do not allow expired bids
     const currentRemaining = timerExpiresAt ? Math.max(0, Math.ceil((timerExpiresAt - Date.now()) / 1000)) : timer;
