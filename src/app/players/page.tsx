@@ -7,6 +7,7 @@ import { formatPKR } from "@/lib/rules";
 import { getCricinfoUrl } from "@/lib/cricinfo";
 import { parseUploadedDocument, ExtractedPlayerRow } from "@/lib/documentParser";
 import { PlayerDetailModal } from "@/components/PlayerDetailModal";
+import { exportPlayersToExcel } from "@/lib/export";
 import {
   Database,
   Search,
@@ -16,13 +17,14 @@ import {
   UploadCloud,
   FileSpreadsheet,
   ArrowLeftRight,
-  Download,
   CheckCircle,
   AlertTriangle,
   Trash2,
   Check,
   RefreshCw,
   ExternalLink,
+  SlidersHorizontal,
+  ChevronDown,
 } from "lucide-react";
 
 export default function PlayerCentrePage() {
@@ -48,6 +50,11 @@ export default function PlayerCentrePage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [basePriceFilter, setBasePriceFilter] = useState<string>("all");
+  const [originFilter, setOriginFilter] = useState<"all" | "pakistan" | "overseas">("all");
+  const [uncappedOnly, setUncappedOnly] = useState(false);
+  const [sortOrder, setSortOrder] = useState<"name" | "price-high" | "price-low" | "role">("name");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
@@ -80,9 +87,10 @@ export default function PlayerCentrePage() {
   const toSquad = players.filter((p) => p.soldToFranchiseId === toTeamId);
 
   // Filter players
+  const basePrices = Array.from(new Set(players.map((player) => player.basePrice))).sort((a, b) => b - a);
   const filteredPlayers = players.filter((p) => {
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
       const matchName = p.name.toLowerCase().includes(q);
       const matchNat = p.nationality.toLowerCase().includes(q);
       if (!matchName && !matchNat) return false;
@@ -90,8 +98,36 @@ export default function PlayerCentrePage() {
     if (categoryFilter !== "all" && p.category !== categoryFilter) return false;
     if (roleFilter !== "all" && p.primaryRole !== roleFilter) return false;
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
+    if (basePriceFilter !== "all" && p.basePrice !== Number(basePriceFilter)) return false;
+    if (originFilter === "pakistan" && p.isOverseas) return false;
+    if (originFilter === "overseas" && !p.isOverseas) return false;
+    if (uncappedOnly && !p.isUncapped) return false;
     return true;
+  }).sort((a, b) => {
+    if (sortOrder === "price-high") return b.basePrice - a.basePrice || a.name.localeCompare(b.name);
+    if (sortOrder === "price-low") return a.basePrice - b.basePrice || a.name.localeCompare(b.name);
+    if (sortOrder === "role") return a.primaryRole.localeCompare(b.primaryRole) || a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name);
   });
+
+  const activeFilterCount = [
+    categoryFilter !== "all",
+    roleFilter !== "all",
+    statusFilter !== "all",
+    basePriceFilter !== "all",
+    originFilter !== "all",
+    uncappedOnly,
+  ].filter(Boolean).length;
+  const hasActiveFilters = searchQuery.trim().length > 0 || activeFilterCount > 0;
+  const clearFilters = () => {
+    setSearchQuery("");
+    setCategoryFilter("all");
+    setRoleFilter("all");
+    setStatusFilter("all");
+    setBasePriceFilter("all");
+    setOriginFilter("all");
+    setUncappedOnly(false);
+  };
 
   const handleCreatePlayer = (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,7 +225,8 @@ export default function PlayerCentrePage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
-            <Database className="w-7 h-7 text-emerald-400" /> Player Centre
+            <Database className="w-7 h-7 text-[#c7f36b]" /> Players
+            <span className="ml-1 rounded-full border border-[#c7f36b]/25 bg-[#c7f36b]/10 px-2.5 py-1 text-sm text-[#c7f36b]">{players.length}</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             Search player profiles, import documents (Excel/CSV), and manage franchise trade deals.
@@ -206,7 +243,7 @@ export default function PlayerCentrePage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            Database ({players.length})
+            Players ({players.length})
           </button>
           <button
             onClick={() => setActiveTab("import")}
@@ -234,68 +271,82 @@ export default function PlayerCentrePage() {
       {/* TAB 1: PLAYER DATABASE */}
       {activeTab === "database" && (
         <div className="space-y-4">
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
-            <div className="flex-1 min-w-[200px] relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search player name or nationality..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-              />
+          <div className="rounded-2xl border border-[#344038] bg-[#151b17] p-4 shadow-md space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-[220px] flex-1">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <span className="sr-only">Search players</span>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name or country"
+                  className="w-full bg-[#0d1110] border border-[#344038] rounded-xl pl-9 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#c7f36b]"
+                />
+              </label>
+              <label className="relative">
+                <span className="sr-only">Sort players</span>
+                <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)} className="min-w-40 appearance-none bg-[#0d1110] border border-[#344038] rounded-xl pl-3 pr-9 py-2.5 text-xs font-semibold text-slate-200 focus:outline-none focus:border-[#c7f36b]">
+                  <option value="name">Name (A–Z)</option>
+                  <option value="price-high">Base price (high to low)</option>
+                  <option value="price-low">Base price (low to high)</option>
+                  <option value="role">Role</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+              </label>
+              <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className={`px-3 py-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold transition-colors ${filtersOpen || activeFilterCount ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] bg-[#0d1110] text-slate-300 hover:text-white"}`}>
+                <SlidersHorizontal className="w-4 h-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+              </button>
+              <button type="button" onClick={() => exportPlayersToExcel(filteredPlayers, franchises)} disabled={!filteredPlayers.length} className="px-3 py-2.5 rounded-xl border border-[#344038] bg-[#0d1110] text-slate-200 hover:border-[#c7f36b]/40 disabled:opacity-40 flex items-center gap-2 text-xs font-bold">
+                <FileSpreadsheet className="w-4 h-4" /> Export to Excel ({filteredPlayers.length})
+              </button>
+              {role === "admin" && <button onClick={() => setIsAddModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[#c7f36b] hover:bg-[#d7ff7d] text-[#14200d] font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow">
+                <Plus className="w-3.5 h-3.5" /> Add Player
+              </button>}
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none"
-              >
-                <option value="all">All Categories</option>
-                <option value="Platinum">Platinum (4.2 Cr)</option>
-                <option value="Diamond">Diamond (2.2 Cr)</option>
-                <option value="Gold">Gold (1.1 Cr)</option>
-                <option value="Silver">Silver (60 Lakh)</option>
-                <option value="Emerging">Emerging (60 Lakh)</option>
-              </select>
+            {filtersOpen && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-[#344038] pt-4">
+              <div>
+                <p className="mb-2 text-[10px] uppercase tracking-wider font-black text-slate-500">Role</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", "Batter", "Bowler", "All-Rounder", "Wicketkeeper"].map((value) => <button key={value} aria-pressed={roleFilter === value} onClick={() => setRoleFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${roleFilter === value ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>{value === "all" ? "All" : value}</button>)}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-[10px] uppercase tracking-wider font-black text-slate-500">Base price</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button aria-pressed={basePriceFilter === "all"} onClick={() => setBasePriceFilter("all")} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${basePriceFilter === "all" ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>Any</button>
+                  {basePrices.map((price) => <button key={price} aria-pressed={basePriceFilter === String(price)} onClick={() => setBasePriceFilter(String(price))} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${basePriceFilter === String(price) ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>{formatPKR(price)}</button>)}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-[10px] uppercase tracking-wider font-black text-slate-500">Category</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", "Platinum", "Diamond", "Gold", "Silver", "Emerging", "Supplementary"].map((value) => <button key={value} aria-pressed={categoryFilter === value} onClick={() => setCategoryFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${categoryFilter === value ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>{value === "all" ? "All" : value}</button>)}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-[10px] uppercase tracking-wider font-black text-slate-500">Origin</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(["all", "pakistan", "overseas"] as const).map((value) => <button key={value} aria-pressed={originFilter === value} onClick={() => setOriginFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${originFilter === value ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>{value === "all" ? "Any country" : value === "pakistan" ? "Pakistani" : "Overseas"}</button>)}
+                  <button aria-pressed={uncappedOnly} onClick={() => setUncappedOnly((value) => !value)} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${uncappedOnly ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>Uncapped only</button>
+                </div>
+              </div>
+              <div className="md:col-span-2">
+                <p className="mb-2 text-[10px] uppercase tracking-wider font-black text-slate-500">Auction status</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", "upcoming", "live", "sold", "unsold", "retained", "direct_signing"].map((value) => <button key={value} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${statusFilter === value ? "border-[#c7f36b]/40 bg-[#c7f36b]/10 text-[#c7f36b]" : "border-[#344038] text-slate-400 hover:text-white"}`}>{value === "all" ? "All" : value === "direct_signing" ? "Direct signing" : value.charAt(0).toUpperCase() + value.slice(1)}</button>)}
+                </div>
+              </div>
+            </div>}
 
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none"
-              >
-                <option value="all">All Roles</option>
-                <option value="Batter">Batter</option>
-                <option value="Bowler">Bowler</option>
-                <option value="All-Rounder">All-Rounder</option>
-                <option value="Wicketkeeper">Wicketkeeper</option>
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none"
-              >
-                <option value="all">All Statuses</option>
-                <option value="upcoming">Upcoming</option>
-                <option value="sold">Sold</option>
-                <option value="unsold">Unsold</option>
-                <option value="retained">Retained</option>
-              </select>
-
-              {role === "admin" && (
-                <button
-                  onClick={() => setIsAddModalOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Player
-                </button>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#344038] pt-3 text-xs">
+              <span role="status" className="text-slate-400"><strong className="text-slate-200">{filteredPlayers.length}</strong> of {players.length} players</span>
+              {hasActiveFilters && <button onClick={clearFilters} className="inline-flex items-center gap-1.5 font-bold text-[#c7f36b] hover:text-[#e0ff9b]"><X className="w-3.5 h-3.5" /> Clear filters</button>}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {filteredPlayers.length ? <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {filteredPlayers.map((player) => {
               const winningTeam = franchises.find((f) => f.id === player.soldToFranchiseId);
               const isWatchlisted =
@@ -311,11 +362,15 @@ export default function PlayerCentrePage() {
                 >
                   <div>
                     <div className="relative h-44 w-full bg-slate-950 overflow-hidden">
+                      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#202b22] to-[#0b100d] text-4xl font-black text-[#c7f36b]/70" aria-hidden="true">
+                        {player.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                      </div>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={player.photoUrl}
                         alt={player.name}
-                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                        onError={(event) => { event.currentTarget.style.opacity = "0"; }}
+                        className="relative w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-90" />
 
@@ -323,11 +378,9 @@ export default function PlayerCentrePage() {
                         <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-950/80 text-amber-400 border border-slate-800">
                           {player.category}
                         </span>
-                        {player.isUnder23 && player.isUncapped && (
-                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/80 text-slate-950">
-                            U23
-                          </span>
-                        )}
+                        {player.isOverseas && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-sky-400/90 text-slate-950">OVERSEAS</span>}
+                        {player.isUnder23 && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100/90 text-slate-950">U23</span>}
+                        {player.isUncapped && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-400/90 text-slate-950">UNCAPPED</span>}
                       </div>
 
                       {activeFranchise && (
@@ -337,6 +390,8 @@ export default function PlayerCentrePage() {
                               e.stopPropagation();
                               toggleWatchlist(activeFranchise.id, player.id);
                             }}
+                            aria-label={`${isWatchlisted ? "Remove" : "Add"} ${player.name} ${isWatchlisted ? "from" : "to"} wishlist`}
+                            title={isWatchlisted ? "Remove from wishlist" : "Add to wishlist"}
                             className={`p-1.5 rounded-full backdrop-blur-md transition-colors ${
                               isWatchlisted
                                 ? "bg-amber-500 text-slate-950"
@@ -365,6 +420,17 @@ export default function PlayerCentrePage() {
                         <span>Age: {player.age}</span>
                       </div>
 
+                      <div className="grid grid-cols-2 gap-2 text-[10px] leading-4">
+                        <div className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/40 px-2 py-1.5">
+                          <span className="block text-slate-500">Bats</span>
+                          <span className="block truncate text-slate-300" title={player.battingStyle || "Not listed"}>{player.battingStyle || "Not listed"}</span>
+                        </div>
+                        <div className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/40 px-2 py-1.5">
+                          <span className="block text-slate-500">Bowls</span>
+                          <span className="block truncate text-slate-300" title={player.bowlingStyle || "Not listed"}>{player.bowlingStyle || "Not listed"}</span>
+                        </div>
+                      </div>
+
                       <div className="bg-slate-950/70 rounded-xl p-2 border border-slate-800 flex items-center justify-between text-xs">
                         <span className="text-slate-400">Base Price:</span>
                         <span className="font-mono font-bold text-slate-200">{formatPKR(player.basePrice)}</span>
@@ -382,9 +448,17 @@ export default function PlayerCentrePage() {
                       <div className="w-full py-1.5 px-2 rounded-xl bg-red-950/40 border border-red-500/40 text-center text-[11px] text-red-400 font-bold">
                         UNSOLD
                       </div>
-                    ) : player.status === "retained" ? (
+                    ) : player.status === "retained" || player.isRetained ? (
                       <div className="w-full py-1.5 px-2 rounded-xl bg-amber-950/40 border border-amber-500/40 text-center text-[11px] text-amber-400 font-bold">
                         RETAINED
+                      </div>
+                    ) : player.status === "direct_signing" || player.isDirectSigning ? (
+                      <div className="w-full py-1.5 px-2 rounded-xl bg-sky-950/40 border border-sky-500/40 text-center text-[11px] text-sky-300 font-bold">
+                        DIRECT SIGNING
+                      </div>
+                    ) : player.status === "live" ? (
+                      <div className="w-full py-1.5 px-2 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-center text-[11px] text-emerald-300 font-bold animate-pulse">
+                        LIVE IN AUCTION
                       </div>
                     ) : (
                       <div className="w-full py-1.5 px-2 rounded-xl bg-slate-950 border border-slate-800 text-center text-[11px] text-slate-400 font-semibold">
@@ -395,7 +469,12 @@ export default function PlayerCentrePage() {
                 </div>
               );
             })}
-          </div>
+          </div> : <div className="rounded-3xl border border-[#344038] bg-[#121814] py-14 px-6 text-center">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#344038] bg-[#0d1110] text-[#c7f36b]"><Search className="w-6 h-6" /></div>
+            <h3 className="text-base font-black text-slate-100">{players.length ? "No players match" : "No players yet"}</h3>
+            <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">{players.length ? "Try a different search or clear your filters." : "Add a player or import a document to build the player pool."}</p>
+            {players.length > 0 && hasActiveFilters && <button onClick={clearFilters} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#c7f36b] px-3.5 py-2 text-xs font-black text-[#14200d]"><X className="w-3.5 h-3.5" /> Clear filters</button>}
+          </div>}
         </div>
       )}
 

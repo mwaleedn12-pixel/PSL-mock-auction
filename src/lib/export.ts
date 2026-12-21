@@ -248,6 +248,36 @@ export function exportPlayersToCsv(players: Player[], franchises: Franchise[]) {
 }
 
 /**
+ * Export the currently visible player pool to an Excel workbook.
+ */
+export function exportPlayersToExcel(players: Player[], franchises: Franchise[]) {
+  const rows = players.map((player) => {
+    const franchise = franchises.find((team) => team.id === player.soldToFranchiseId);
+    return {
+      "Player ID": player.id,
+      Name: player.name,
+      Role: player.primaryRole,
+      Category: player.category,
+      Nationality: player.nationality,
+      Overseas: player.isOverseas ? "Yes" : "No",
+      Uncapped: player.isUncapped ? "Yes" : "No",
+      Age: player.age,
+      "Batting Style": player.battingStyle || "",
+      "Bowling Style": player.bowlingStyle || "",
+      "Base Price (PKR)": player.basePrice,
+      Status: player.status.toUpperCase(),
+      Franchise: franchise?.name || "N/A",
+      "Signed Price (PKR)": player.soldPrice || 0,
+      "RTM Used": player.wasRtmUsed ? "Yes" : "No",
+    };
+  });
+  const workbook = XLSX.utils.book_new();
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Players");
+  XLSX.writeFile(workbook, `PSL_12_Player_Pool_${Date.now()}.xlsx`);
+}
+
+/**
  * Export all team squads to CSV
  */
 export function exportSquadsToCsv(franchises: Franchise[], players: Player[]) {
