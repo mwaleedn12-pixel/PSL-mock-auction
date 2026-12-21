@@ -63,10 +63,10 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#060d14] flex items-center justify-center px-4 py-10">
-      <section className="w-full max-w-md rounded-3xl border border-amber-500/30 bg-gradient-to-b from-amber-950/50 to-slate-950 p-7 sm:p-8 shadow-2xl">
+    <main className="hammerdown-auth flex min-h-screen items-center justify-center bg-[#080b14] px-4 py-10">
+      <section className="w-full max-w-md rounded-[24px] border border-[#2a3852] bg-gradient-to-b from-[#172134] to-[#111827] p-7 shadow-[0_28px_90px_rgba(0,0,0,.4)] sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <div className="grid h-12 w-12 place-items-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-amber-300">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl border border-[#3a5284] bg-[#1c2b4b] text-[#b9ceff]">
             <KeyRound className="h-6 w-6" />
           </div>
           <div>
@@ -90,19 +90,19 @@ export default function ResetPasswordPage() {
             {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">{error}</p>}
             <label className="block text-xs font-bold text-slate-300">
               New password (10+ characters)
-              <input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-amber-500" />
+              <input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-[#2a3852] bg-[#0b1120] px-4 py-3 text-sm text-white outline-none focus:border-[#adc8ff]" />
             </label>
             <label className="block text-xs font-bold text-slate-300">
               Confirm new password
-              <input type="password" autoComplete="new-password" minLength={10} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-amber-500" />
+              <input type="password" autoComplete="new-password" minLength={10} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 w-full rounded-xl border border-[#2a3852] bg-[#0b1120] px-4 py-3 text-sm text-white outline-none focus:border-[#adc8ff]" />
             </label>
-            <button disabled={loading} type="submit" className="w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-black uppercase tracking-wide text-slate-950 hover:bg-amber-400 disabled:opacity-60">
+            <button disabled={loading} type="submit" className="w-full rounded-xl bg-[#adc8ff] px-4 py-3 text-sm font-black uppercase tracking-wide text-[#101a31] hover:bg-[#c4d7ff] disabled:opacity-60">
               {loading ? "Updating password…" : "Save new password"}
             </button>
           </form>
         )}
 
-        <Link href="/" className="mt-6 block text-center text-xs font-semibold text-slate-400 underline underline-offset-4 hover:text-white">Back to auctioneer login</Link>
+        <Link href="/" className="mt-6 block text-center text-xs font-semibold text-[#b7ccff] underline underline-offset-4 hover:text-white">Back to auctioneer login</Link>
       </section>
     </main>
   );

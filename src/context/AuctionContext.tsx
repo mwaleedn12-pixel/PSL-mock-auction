@@ -39,7 +39,7 @@ interface AuctionContextType {
   authenticatedFranchiseId: string | null;
   activeFranchise: Franchise | undefined;
   loginWithAccount: (email: string, password: string, expectedRole: "admin" | "team_owner") => Promise<{ success: boolean; message: string }>;
-  signupAdmin: (email: string, password: string, name: string) => Promise<{ success: boolean; message: string }>;
+  signupAdmin: (email: string, password: string, name: string, whatsapp?: string) => Promise<{ success: boolean; message: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
   registerTeamOwner: (email: string, password: string, name: string, inviteCode: string, franchiseId: string) => Promise<{ success: boolean; message: string }>;
   issueFranchiseInvite: (franchiseId: string) => Promise<{ success: boolean; code?: string; message: string }>;
@@ -791,7 +791,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: false, message: "Auctioneer access requires a provisioned Supabase account. Configure Supabase to enable it." };
   };
 
-  const signupAdmin = async (email: string, password: string, name: string) => {
+  const signupAdmin = async (email: string, password: string, name: string, whatsapp?: string) => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Configure Supabase before creating an auctioneer account." };
     if (password.length < 10) return { success: false, message: "Use a password with at least 10 characters." };
@@ -800,7 +800,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { display_name: name.trim(), account_type: "auctioneer" } },
+      options: { data: { display_name: name.trim(), account_type: "auctioneer", whatsapp: whatsapp?.trim() || null } },
     });
     if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
     if (data.session) await client.auth.signOut();

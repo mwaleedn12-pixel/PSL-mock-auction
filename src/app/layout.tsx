@@ -4,8 +4,8 @@ import { AuctionProvider } from "@/context/AuctionContext";
 import { AuctionLayoutShell } from "@/components/AuctionLayoutShell";
 
 export const metadata: Metadata = {
-  title: "HBL PSL 12 Live Mock Auction Room",
-  description: "Official real-time virtual player auction room for HBL PSL 12 franchises with live bidding, authentic T20 stats, squad composition and interactive trade desk.",
+  title: "Hammerdown | HBL PSL Auction Platform",
+  description: "Run a live HBL PSL player auction with Hammerdown. Set up your player pool, invite franchise owners and let the bidding begin.",
 };
 
 export default function RootLayout({
