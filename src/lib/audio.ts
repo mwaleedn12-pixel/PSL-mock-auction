@@ -237,19 +237,9 @@ class SoundEngine {
     return phrase;
   }
 
-  public announcePlayer(player: { name: string; category: string; primaryRole: string; nationality: string; basePrice: number }) {
-    const price = this.formatPriceForSpeech(player.basePrice);
-    const phrase = this.choosePhrase("player", [
-      "Coming up now: ${name}, a ${category} ${role} from ${country}. The bidding opens at ${price}.",
-      "Next on the block is ${name}. ${category}, ${role}, representing ${country}. Base price: ${price}.",
-      "Eyes on the arena. ${name} is up next, playing as a ${role} for ${country}. We start at ${price}.",
-    ]);
-    this.speakAnnouncement(phrase
-      .replaceAll("${name}", player.name)
-      .replaceAll("${category}", player.category)
-      .replaceAll("${role}", player.primaryRole)
-      .replaceAll("${country}", player.nationality)
-      .replaceAll("${price}", price));
+  public announcePlayer(player: { name: string; basePrice: number }) {
+    const price = `${Number((player.basePrice / 10000000).toFixed(2))} crore`;
+    this.speakAnnouncement(`Next player up into the auction is ${player.name}, with the base price ${price}.`);
   }
 
   public announceBid(playerName: string, franchiseName: string, amount: number) {
