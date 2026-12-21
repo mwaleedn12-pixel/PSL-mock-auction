@@ -6,7 +6,8 @@ import { useAuction } from "@/context/AuctionContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { HammerdownLandingPage } from "@/components/HammerdownLandingPage";
-import { HammerdownAuthPage } from "@/components/HammerdownAuthPage";
+import { HammerdownAuthPage, type HammerdownAuthMode } from "@/components/HammerdownAuthPage";
+import { HammerdownFrame } from "@/components/HammerdownFrame";
 import {
   CheckCircle,
   AlertCircle,
@@ -14,7 +15,7 @@ import {
   Shield,
 } from "lucide-react";
 
-type EntryMode = "home" | "owner" | "spectator" | "admin";
+type EntryMode = "home" | "owner" | "admin";
 
 export default function LandingPage() {
   const router = useRouter();
@@ -31,14 +32,12 @@ export default function LandingPage() {
   } = useAuction();
 
   const [mode, setMode] = useState<EntryMode>("home");
-  const [adminAuthMode, setAdminAuthMode] = useState<"login" | "signup" | "forgot">("login");
+  const [adminAuthMode, setAdminAuthMode] = useState<HammerdownAuthMode>("login");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [adminConfirmPassword, setAdminConfirmPassword] = useState("");
   const [adminName, setAdminName] = useState("");
   const [adminWhatsApp, setAdminWhatsApp] = useState("");
-  const [showAdminPassword, setShowAdminPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [ownerCode, setOwnerCode] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerStep, setOwnerStep] = useState<"code" | "name" | "done">("code");
@@ -56,10 +55,38 @@ export default function LandingPage() {
     }
   }, [role, activeFranchise, router]);
 
-    // --- AUCTIONEER LOGIN ---
+  const openScreen = (screen: HammerdownAuthMode | "home") => {
+    setAdminPassword("");
+    setAdminConfirmPassword("");
+    setError(null);
+    setSuccess(null);
+    setMode(screen === "home" ? "home" : "admin");
+    if (screen !== "home") setAdminAuthMode(screen);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  useEffect(() => {
+    const navigate = () => {
+      const screen = window.location.hash.slice(1);
+      if (screen === "login" || screen === "signup" || screen === "forgot") openScreen(screen);
+      else if (!screen) openScreen("home");
+    };
+    navigate();
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+
+  const navigateTo = (screen: HammerdownAuthMode | "home") => {
+    const url = screen === "home" ? window.location.pathname + window.location.search : "#" + screen;
+    window.history.pushState(null, "", url);
+    openScreen(screen);
+  };
+
+  // --- AUCTIONEER LOGIN ---
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccess(null);
     setLoading(true);
     const res = isSupabaseConfigured()
       ? await loginWithAccount(adminEmail, adminPassword, "admin")
@@ -89,6 +116,7 @@ export default function LandingPage() {
       setAdminPassword("");
       setAdminConfirmPassword("");
       setAdminWhatsApp("");
+      window.history.replaceState(null, "", "#login");
       setAdminAuthMode("login");
     } else {
       setError(res.message);
@@ -158,48 +186,42 @@ export default function LandingPage() {
   };
 
   const selectedF = franchises.find((f) => f.id === selectedFranchise);
-  // ============================================================
-  // RENDER: HOME
-  // ============================================================
-  if (mode === "home") {
-    return <HammerdownLandingPage
-      franchises={franchises}
-      onSignIn={() => { setAdminAuthMode("login"); setError(null); setSuccess(null); setMode("admin"); }}
-      onSignUp={() => { setAdminAuthMode("signup"); setError(null); setSuccess(null); setMode("admin"); }}
-      onJoinTeam={() => isSupabaseConfigured() ? router.push("/join") : setMode("owner")}
-      onWatchLive={handleSpectate}
-    />;
+  if (mode !== "owner") {
+    return (
+      <HammerdownFrame home={mode === "home"} onBack={() => navigateTo("home")}
+        onSignIn={() => navigateTo("login")} onSignUp={() => navigateTo("signup")}>
+        {mode === "home" ? (
+          <HammerdownLandingPage
+            franchises={franchises}
+            onSignUp={() => navigateTo("signup")}
+            onJoinTeam={() => isSupabaseConfigured() ? router.push("/join") : setMode("owner")}
+            onWatchLive={handleSpectate}
+          />
+        ) : (
+          <HammerdownAuthPage
+            mode={adminAuthMode}
+            setMode={navigateTo}
+            email={adminEmail}
+            setEmail={setAdminEmail}
+            name={adminName}
+            setName={setAdminName}
+            whatsapp={adminWhatsApp}
+            setWhatsapp={setAdminWhatsApp}
+            password={adminPassword}
+            setPassword={setAdminPassword}
+            confirmPassword={adminConfirmPassword}
+            setConfirmPassword={setAdminConfirmPassword}
+            error={error}
+            success={success}
+            loading={loading}
+            offline={!isSupabaseConfigured()}
+            onSubmit={adminAuthMode === "signup" ? handleAuctioneerSignup : adminAuthMode === "forgot" ? handlePasswordResetRequest : handleAdminLogin}
+          />
+        )}
+      </HammerdownFrame>
+    );
   }
 
-  // ============================================================
-  // RENDER: ADMIN LOGIN
-  // ============================================================
-  if (mode === "admin") {
-    return <HammerdownAuthPage
-      mode={adminAuthMode}
-      setMode={(nextMode) => { setAdminAuthMode(nextMode); setError(null); setSuccess(null); }}
-      email={adminEmail}
-      setEmail={setAdminEmail}
-      name={adminName}
-      setName={setAdminName}
-      whatsapp={adminWhatsApp}
-      setWhatsapp={setAdminWhatsApp}
-      password={adminPassword}
-      setPassword={setAdminPassword}
-      confirmPassword={adminConfirmPassword}
-      setConfirmPassword={setAdminConfirmPassword}
-      showPassword={showAdminPassword}
-      setShowPassword={setShowAdminPassword}
-      showConfirmPassword={showConfirmPassword}
-      setShowConfirmPassword={setShowConfirmPassword}
-      error={error}
-      success={success}
-      loading={loading}
-      offline={!isSupabaseConfigured()}
-      onSubmit={adminAuthMode === "signup" ? handleAuctioneerSignup : adminAuthMode === "forgot" ? handlePasswordResetRequest : handleAdminLogin}
-      onBack={() => { setMode("home"); setError(null); setSuccess(null); }}
-    />;
-  }
   // ============================================================
   // RENDER: OWNER JOIN (Step 1 — Code, Step 2 — Name)
   // ============================================================

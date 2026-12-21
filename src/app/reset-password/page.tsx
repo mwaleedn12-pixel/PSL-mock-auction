@@ -59,7 +59,7 @@ export default function ResetPasswordPage() {
     }
     await client.auth.signOut();
     setSuccess(true);
-    window.setTimeout(() => router.push("/"), 1800);
+    window.setTimeout(() => router.push("/#login"), 1800);
   };
 
   return (
@@ -102,7 +102,7 @@ export default function ResetPasswordPage() {
           </form>
         )}
 
-        <Link href="/" className="mt-6 block text-center text-xs font-semibold text-[#b7ccff] underline underline-offset-4 hover:text-white">Back to auctioneer login</Link>
+        <Link href="/#login" className="mt-6 block text-center text-xs font-semibold text-[#b7ccff] underline underline-offset-4 hover:text-white">Back to auctioneer login</Link>
       </section>
     </main>
   );
