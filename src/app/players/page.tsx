@@ -31,6 +31,7 @@ export default function PlayerCentrePage() {
   const {
     role,
     players,
+    eventLogs,
     franchises,
     activeFranchise,
     authenticatedFranchiseId,
@@ -88,6 +89,12 @@ export default function PlayerCentrePage() {
 
   // Filter players
   const basePrices = Array.from(new Set(players.map((player) => player.basePrice))).sort((a, b) => b - a);
+  const unsoldCounts = eventLogs.reduce<Record<string, number>>((counts, event) => {
+    if (event.type === "unsold" && event.playerId) {
+      counts[event.playerId] = (counts[event.playerId] || 0) + 1;
+    }
+    return counts;
+  }, {});
   const filteredPlayers = players.filter((p) => {
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
@@ -349,6 +356,7 @@ export default function PlayerCentrePage() {
           {filteredPlayers.length ? <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {filteredPlayers.map((player) => {
               const winningTeam = franchises.find((f) => f.id === player.soldToFranchiseId);
+              const unsoldCount = unsoldCounts[player.id] || 0;
               const isWatchlisted =
                 activeFranchise &&
                 watchlists.some((w) => w.franchiseId === activeFranchise.id && w.playerId === player.id);
@@ -381,6 +389,7 @@ export default function PlayerCentrePage() {
                         {player.isOverseas && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-sky-400/90 text-slate-950">OVERSEAS</span>}
                         {player.isUnder23 && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100/90 text-slate-950">U23</span>}
                         {player.isUncapped && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-400/90 text-slate-950">UNCAPPED</span>}
+                        {unsoldCount > 0 && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-red-400/90 text-slate-950">UNSOLD ×{unsoldCount}</span>}
                       </div>
 
                       {activeFranchise && (
