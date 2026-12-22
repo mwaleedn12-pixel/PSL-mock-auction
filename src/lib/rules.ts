@@ -1,4 +1,4 @@
-import { Franchise, Player } from "@/types/auction";
+import { AuctionSettings, Franchise, Player } from "@/types/auction";
 
 export function formatPKR(amount: number): string {
   if (amount >= 10000000) {
@@ -17,7 +17,11 @@ export function formatPKR(amount: number): string {
 // - 1.1 Cr up to < 2.2 Cr: PKR 500,000
 // - 2.2 Cr up to < 4.2 Cr: PKR 1,000,000
 // - 4.2 Cr and above: PKR 1,500,000
-export function getNextMinimumIncrement(currentBidAmount: number): number {
+export function getNextMinimumIncrement(currentBidAmount: number, prices?: AuctionSettings["basePrices"]): number {
+  if (prices?.length) {
+    const tier = prices.filter(item => item.price <= currentBidAmount).pop() || prices[0];
+    return tier.increment;
+  }
   if (currentBidAmount < 11000000) {
     return 250000; // 2.5 Lakh
   }
@@ -48,11 +52,12 @@ export function validateBid(
   allSquadPlayers: Player[],
   minSquadSize: number = 16,
   maxSquadSize: number = 20,
-  defaultBasePrice: number = 6000000 // 60 Lakh minimum base price
+  defaultBasePrice: number = 6000000,
+  settings?: AuctionSettings
 ): { valid: boolean; reason?: string } {
   // Check minimum increment
   const minRequired = currentHighestBid
-    ? currentHighestBid + getNextMinimumIncrement(currentHighestBid)
+    ? currentHighestBid + getNextMinimumIncrement(currentHighestBid, settings?.basePrices)
     : player.basePrice;
 
   if (proposedBid < minRequired) {
@@ -82,7 +87,7 @@ export function validateBid(
   // Check dynamic overseas player limit (5 to 7 depending on projected squad size)
   if (player.isOverseas) {
     const projectedSquadSize = currentTeamSquad.length + 1;
-    const allowedOverseas = getMaxOverseasForSquadSize(projectedSquadSize);
+    const allowedOverseas = settings?.maxOverseasSquad ?? getMaxOverseasForSquadSize(projectedSquadSize);
     const currentOverseas = currentTeamSquad.filter((p) => p.isOverseas).length;
 
     if (currentOverseas + 1 > allowedOverseas) {

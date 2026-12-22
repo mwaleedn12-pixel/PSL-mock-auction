@@ -9,6 +9,7 @@ export interface ExtractedPlayerRow {
   category: PlayerCategory;
   nationality: string;
   isOverseas: boolean;
+  isUncapped?: boolean;
   basePrice: number;
   age: number;
   battingStyle: string;
@@ -137,6 +138,7 @@ export async function parseUploadedDocument(
       category,
       nationality: rawNat || "Pakistan",
       isOverseas,
+      isUncapped: /^(yes|true|1)$/i.test(findField(/uncapped/i)),
       basePrice,
       age: rawAge,
       battingStyle: rawBat,

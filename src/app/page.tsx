@@ -49,7 +49,7 @@ export default function LandingPage() {
   // If already authenticated, redirect appropriately
   useEffect(() => {
     if (role === "admin") {
-      router.push("/auction");
+      router.replace("/admin");
     } else if (role === "team_owner" && activeFranchise) {
       router.push("/auction");
     }
@@ -94,7 +94,6 @@ export default function LandingPage() {
     setLoading(false);
     if (res.success) {
       setSuccess("Welcome to the auctioneer control room. Redirecting...");
-      setTimeout(() => router.push("/auction"), 1000);
     } else {
       setError(res.message || "Invalid credentials.");
     }

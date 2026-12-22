@@ -21,6 +21,7 @@ import {
 export const BidControls: React.FC = () => {
   const {
     role,
+    settings,
     activeFranchise,
     authenticatedFranchiseId,
     switchRoleDirectly,
@@ -108,7 +109,7 @@ export const BidControls: React.FC = () => {
   const isOut = myStatus === "out";
   const isSkipped = myStatus === "skipped";
 
-  const nextMinIncrement = highestBid ? getNextMinimumIncrement(highestBid.amount) : 0;
+  const nextMinIncrement = highestBid ? getNextMinimumIncrement(highestBid.amount, settings.basePrices) : 0;
   const nextBidAmount = highestBid ? highestBid.amount + nextMinIncrement : (currentPlayer?.basePrice || 0);
 
   const handlePlaceBid = (customAmount?: number) => {

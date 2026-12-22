@@ -19,6 +19,7 @@ import {
 export const RtmModal: React.FC = () => {
   const {
     role,
+    settings,
     activeFranchise,
     franchises,
     players,
@@ -65,7 +66,7 @@ export const RtmModal: React.FC = () => {
   const isHighestBidderOwner = role === "team_owner" && activeFranchise?.id === rtmState.highestBidderFranchiseId;
   const isAdmin = role === "admin";
 
-  const currentMinIncrement = getNextMinimumIncrement(rtmState.initialBidAmount);
+  const currentMinIncrement = getNextMinimumIncrement(rtmState.initialBidAmount, settings.basePrices);
   const suggestedMinRaise = rtmState.initialBidAmount + currentMinIncrement;
 
   const handleQuickAdd = (incrementAmount: number) => {

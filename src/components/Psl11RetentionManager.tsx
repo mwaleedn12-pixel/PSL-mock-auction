@@ -24,11 +24,14 @@ export const Psl11RetentionManager: React.FC = () => {
     players,
     applyOfficialPsl11Retentions,
     retainPsl11SquadPlayer,
+    settings,
     role,
   } = useAuction();
 
   const [selectedFranchiseId, setSelectedFranchiseId] = useState<string>("raw");
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  if (role !== "admin" && settings.signingsLocked) return <p>Pre-auction signings are locked by the auctioneer.</p>;
 
   const activeFranchise = franchises.find((f) => f.id === selectedFranchiseId) || franchises[0];
   const franchiseSquad = PSL_11_SQUADS[selectedFranchiseId] || [];

@@ -237,24 +237,62 @@ BEGIN
 END;
 $$;
 
+-- Clear both the assignment and its private data before inviting a new owner.
+CREATE OR REPLACE FUNCTION public.psl_release_franchise(p_franchise_id TEXT)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF public.psl_is_auctioneer() IS NOT TRUE THEN RAISE EXCEPTION 'Auctioneer access required'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.psl_franchise_invites
+    WHERE franchise_id = p_franchise_id AND created_by = auth.uid() AND used_at IS NOT NULL)
+    THEN RAISE EXCEPTION 'Only the inviting auctioneer can release this franchise'; END IF;
+  DELETE FROM public.psl_user_roles WHERE role = 'team_owner' AND franchise_id = p_franchise_id;
+  DELETE FROM public.psl_private_team_state WHERE franchise_id = p_franchise_id;
+  DELETE FROM public.psl_franchise_invites WHERE franchise_id = p_franchise_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.psl_release_franchise(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.psl_release_franchise(TEXT) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.psl_save_auction_state(p_room_id TEXT, p_state JSONB)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE v_role TEXT := public.psl_my_role(); v_team TEXT; v_owner_name TEXT; v_old JSONB; v_new_bids JSONB; v_old_bids JSONB;
         v_old_count INTEGER; v_new_count INTEGER; v_last JSONB; v_old_last JSONB; v_amount NUMERIC; v_minimum NUMERIC; v_team_purse NUMERIC;
+        v_pos INTEGER; v_franchise JSONB; v_xi JSONB; v_leaders TEXT[] := ARRAY['playingXI','captainId','viceCaptainId'];
 BEGIN
   IF v_role = 'admin' THEN
     INSERT INTO public.psl_auction_rooms(room_id, state) VALUES (p_room_id, p_state)
     ON CONFLICT (room_id) DO UPDATE SET state = EXCLUDED.state;
     RETURN;
   END IF;
-  IF v_role <> 'team_owner' THEN RAISE EXCEPTION 'Authenticated auction participant required'; END IF;
+  IF v_role IS DISTINCT FROM 'team_owner' THEN RAISE EXCEPTION 'Authenticated auction participant required'; END IF;
   IF p_room_id <> 'psl12-main' THEN RAISE EXCEPTION 'This account is not assigned to that auction room'; END IF;
   SELECT franchise_id, display_name INTO v_team, v_owner_name FROM public.psl_user_roles WHERE user_id = auth.uid();
   SELECT state INTO v_old FROM public.psl_auction_rooms WHERE room_id = p_room_id FOR UPDATE;
   IF v_old IS NULL THEN RAISE EXCEPTION 'Auction room has not been initialized by the auctioneer'; END IF;
 
-  -- Owners may only update their own bid/status, watchlist and authored chat.
+  -- Accept a lineup only on the owner's existing team. The whole-room comparison
+  -- below still protects the purse, roster, other franchises and auction results.
+  IF v_old->'franchises' IS DISTINCT FROM p_state->'franchises' THEN
+    SELECT ord - 1 INTO v_pos FROM jsonb_array_elements(v_old->'franchises')
+      WITH ORDINALITY f(value,ord) WHERE value->>'id' = v_team;
+    v_franchise := p_state->'franchises'->v_pos;
+    IF v_pos IS NULL OR (v_franchise - v_leaders) IS DISTINCT FROM ((v_old->'franchises'->v_pos) - v_leaders)
+      THEN RAISE EXCEPTION 'Only your own playing XI can be edited'; END IF;
+    v_xi := v_franchise->'playingXI';
+    IF jsonb_typeof(v_xi) IS DISTINCT FROM 'array' OR jsonb_array_length(v_xi) <> 11
+      OR (SELECT count(DISTINCT p->>'id') FROM jsonb_array_elements(v_old->'players') p
+          WHERE p->>'soldToFranchiseId' = v_team AND v_xi ? (p->>'id')) <> 11
+      THEN RAISE EXCEPTION 'Select 11 distinct players from your squad'; END IF;
+    IF (v_franchise ? 'captainId' AND NOT coalesce(v_xi ? (v_franchise->>'captainId'),false))
+      OR (v_franchise ? 'viceCaptainId' AND NOT coalesce(v_xi ? (v_franchise->>'viceCaptainId'),false))
+      OR v_franchise->>'captainId' = v_franchise->>'viceCaptainId'
+      THEN RAISE EXCEPTION 'Select distinct leaders from the playing XI'; END IF;
+    v_old := jsonb_set(v_old, ARRAY['franchises',v_pos::text], v_franchise);
+  END IF;
+
+  -- Further changes are limited to own bid/status, watchlist and authored chat.
   IF (v_old - ARRAY['currentBids','franchiseStatuses','watchlists','messages','timer','timerExpiresAt','isTimerRunning','eventLogs'])
      IS DISTINCT FROM (p_state - ARRAY['currentBids','franchiseStatuses','watchlists','messages','timer','timerExpiresAt','isTimerRunning','eventLogs'])
   THEN RAISE EXCEPTION 'Team owners cannot change auction configuration or results'; END IF;
@@ -264,7 +302,7 @@ BEGIN
   v_old_count := jsonb_array_length(v_old_bids); v_new_count := jsonb_array_length(v_new_bids);
   IF v_new_count NOT IN (v_old_count, v_old_count + 1) THEN RAISE EXCEPTION 'Invalid bid history update'; END IF;
   IF v_new_count = v_old_count + 1 THEN
-    IF (SELECT jsonb_agg(value ORDER BY ord) FROM jsonb_array_elements(v_new_bids) WITH ORDINALITY e(value,ord) WHERE ord <= v_old_count)
+    IF (SELECT coalesce(jsonb_agg(value ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(v_new_bids) WITH ORDINALITY e(value,ord) WHERE ord <= v_old_count)
        IS DISTINCT FROM v_old_bids THEN RAISE EXCEPTION 'Existing bids cannot be changed'; END IF;
     v_last := v_new_bids->(v_new_count-1);
     v_old_last := v_old_bids->(v_old_count-1);
@@ -280,6 +318,12 @@ BEGIN
       v_minimum := CASE WHEN (v_old_last->>'amount')::NUMERIC < 11000000 THEN 250000
                         WHEN (v_old_last->>'amount')::NUMERIC < 22000000 THEN 500000
                         WHEN (v_old_last->>'amount')::NUMERIC < 42000000 THEN 1000000 ELSE 1500000 END;
+      SELECT coalesce((
+        SELECT (tier->>'increment')::numeric
+        FROM jsonb_array_elements(v_old->'settings'->'basePrices') AS tier
+        WHERE (tier->>'price')::numeric <= (v_old_last->>'amount')::numeric
+        ORDER BY (tier->>'price')::numeric DESC LIMIT 1
+      ), (v_old->'settings'->'basePrices'->0->>'increment')::numeric, v_minimum) INTO v_minimum;
       IF v_amount < (v_old_last->>'amount')::NUMERIC + v_minimum THEN RAISE EXCEPTION 'Bid does not meet the minimum increment'; END IF;
     END IF;
     SELECT (f.value->>'remainingPurse')::NUMERIC INTO v_team_purse
@@ -306,7 +350,7 @@ BEGIN
   END IF;
   IF jsonb_array_length(coalesce(p_state->'messages','[]'::jsonb)) < jsonb_array_length(coalesce(v_old->'messages','[]'::jsonb))
      THEN RAISE EXCEPTION 'Messages cannot be removed by team owners'; END IF;
-  IF (SELECT jsonb_agg(value ORDER BY ord) FROM jsonb_array_elements(coalesce(p_state->'messages','[]'::jsonb)) WITH ORDINALITY x(value,ord) WHERE ord <= jsonb_array_length(coalesce(v_old->'messages','[]'::jsonb)))
+  IF (SELECT coalesce(jsonb_agg(value ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(coalesce(p_state->'messages','[]'::jsonb)) WITH ORDINALITY x(value,ord) WHERE ord <= jsonb_array_length(coalesce(v_old->'messages','[]'::jsonb)))
      IS DISTINCT FROM coalesce(v_old->'messages','[]'::jsonb) THEN RAISE EXCEPTION 'Existing messages cannot be edited'; END IF;
   IF jsonb_array_length(coalesce(p_state->'messages','[]'::jsonb)) > jsonb_array_length(coalesce(v_old->'messages','[]'::jsonb)) THEN
     IF EXISTS (
@@ -320,7 +364,7 @@ BEGIN
   -- Owners cannot fake or rewrite audit entries; only append their own bid/pass/out events.
   IF (SELECT jsonb_agg(value ORDER BY ord) FROM jsonb_array_elements(coalesce(p_state->'eventLogs','[]'::jsonb)) WITH ORDINALITY x(value,ord) WHERE ord > jsonb_array_length(coalesce(v_old->'eventLogs','[]'::jsonb)) + 1)
      IS NOT NULL THEN RAISE EXCEPTION 'Only one owner event may be appended at a time'; END IF;
-  IF (SELECT jsonb_agg(value ORDER BY ord) FROM jsonb_array_elements(coalesce(p_state->'eventLogs','[]'::jsonb)) WITH ORDINALITY x(value,ord) WHERE ord <= jsonb_array_length(coalesce(v_old->'eventLogs','[]'::jsonb)))
+  IF (SELECT coalesce(jsonb_agg(value ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(coalesce(p_state->'eventLogs','[]'::jsonb)) WITH ORDINALITY x(value,ord) WHERE ord <= jsonb_array_length(coalesce(v_old->'eventLogs','[]'::jsonb)))
      IS DISTINCT FROM coalesce(v_old->'eventLogs','[]'::jsonb) THEN RAISE EXCEPTION 'Existing audit entries cannot be edited'; END IF;
   IF jsonb_array_length(coalesce(p_state->'eventLogs','[]'::jsonb)) > jsonb_array_length(coalesce(v_old->'eventLogs','[]'::jsonb)) THEN
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_state->'eventLogs') WITH ORDINALITY x(value,ord)

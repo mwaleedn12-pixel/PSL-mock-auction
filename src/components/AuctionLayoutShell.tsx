@@ -11,7 +11,7 @@ export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ ch
   const isDark = themeMode === "broadcast_dark";
 
   // Landing page gets fullscreen treatment — no navbar/footer
-  const isLandingPage = pathname === "/";
+  const isLandingPage = pathname === "/" || pathname === "/admin";
 
   if (isLandingPage) {
     return <>{children}</>;

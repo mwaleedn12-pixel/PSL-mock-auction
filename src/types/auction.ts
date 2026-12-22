@@ -50,6 +50,8 @@ export interface Player {
   stats?: PlayerStats;
   auctionRound?: number;
   isDirectSigning?: boolean;
+  additionalSigning?: boolean;
+  tradedIn?: boolean;
   isRetained?: boolean;
   // PSL Rule requirement: Uncapped Under-23 status
   isUnder23?: boolean;
@@ -147,6 +149,14 @@ export interface AuctionSettings {
   allowTradesAfterAuction?: boolean;
   reEnterUnsoldRule?: 'all' | 'selected' | 'none';
   unsoldDiscountPercent?: number;
+  basePrices?: { price: number; increment: number }[];
+  minOverseasSquad?: number;
+  maxOverseasSquad?: number;
+  maxSignings?: number;
+  maxAdditionalSignings?: number;
+  signingsLocked?: boolean;
+  directSigningBonus?: number;
+  createdAt?: number;
 }
 
 export interface AdminUser {

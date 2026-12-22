@@ -33,7 +33,15 @@ import {
 } from "@/lib/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
 
+export interface AuctionSetup {
+  settings: AuctionSettings;
+  franchises: Franchise[];
+  players: Player[];
+  tradeOffers: TradeOffer[];
+}
+
 interface AuctionContextType {
+  saveSetup: (setup: AuctionSetup) => void;
   // Authentication & RBAC (3 Roles: admin, team_owner, spectator)
   role: UserRole;
   authenticatedFranchiseId: string | null;
@@ -284,7 +292,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const publicMessages = syncData.messages as AuctionMessage[];
       setMessages((current) => [...current.filter((message) => message.channel === "owners"), ...publicMessages]);
     }
-    if (syncData.adminUser) setAdminUser(syncData.adminUser as AdminUser);
   }, []);
 
   // Broadcast function to local tabs AND global Supabase Realtime channel
@@ -323,7 +330,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         timerExpiresAt,
         isTimerRunning,
         messages,
-        adminUser,
         announcementOverlay,
       };
       try {
@@ -505,8 +511,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             text: String(row.message),
             timestamp: new Date(row.created_at).getTime(),
           });
-          const restoreRole = async (userId: string | null) => {
-            if (!userId) {
+          const restoreRole = async (userId: string | null, email = "") => {
+            if (!userId || new URLSearchParams(window.location.search).get("role")==="spectator") {
+              setAdminUser(null);
               setRole("spectator");
               setAuthenticatedFranchiseId(null);
               setWatchlists([]);
@@ -529,6 +536,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               return;
             }
             setRole(profile.role);
+            if (profile.role === "admin") {
+              setAdminUser({ id: userId, name: profile.display_name || "Auctioneer", email, createdAt: Date.now() });
+            }
             setAuthenticatedFranchiseId(profile.role === "team_owner" ? profile.franchise_id : null);
             privateStateLoadedRef.current = profile.role !== "team_owner";
             if (profile.role === "team_owner" && profile.franchise_id) {
@@ -565,9 +575,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             privateChannel.subscribe();
             privateChannelRef.current = privateChannel;
           };
-          client.auth.getSession().then(({ data }) => restoreRole(data.session?.user.id || null));
+          client.auth.getSession().then(({ data }) => restoreRole(data.session?.user.id || null, data.session?.user.email));
           const { data: authChange } = client.auth.onAuthStateChange((_event, session) => {
-            window.setTimeout(() => restoreRole(session?.user.id || null), 0);
+            window.setTimeout(() => restoreRole(session?.user.id || null, session?.user.email), 0);
           });
           authSubscription = authChange.subscription;
 
@@ -713,6 +723,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { success: false, message: "This account is not assigned to that role. Ask the auctioneer to check your access." };
     }
     setRole(profile.role);
+    if (profile.role === "admin") {
+      setAdminUser({ id: data.user.id, name: profile.display_name || "Auctioneer", email: data.user.email || email, createdAt: Date.now() });
+    }
     const franchiseId = profile.role === "team_owner" ? profile.franchise_id : null;
     setAuthenticatedFranchiseId(franchiseId);
     if (franchiseId) {
@@ -976,6 +989,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const logoutToSpectator = () => {
+    setAdminUser(null);
     if (isSupabaseConfigured()) void getSupabase()?.auth.signOut();
     setRole("spectator");
     setAuthenticatedFranchiseId(null);
@@ -1612,7 +1626,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const currentAmount = highestBid ? highestBid.amount : null;
-    const minIncrement = currentAmount ? getNextMinimumIncrement(currentAmount) : 0;
+    const minIncrement = currentAmount ? getNextMinimumIncrement(currentAmount, settings.basePrices) : 0;
     const proposedAmount = customAmount !== undefined
       ? customAmount
       : currentAmount
@@ -1628,7 +1642,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       players,
       settings.minSquadSize,
       settings.maxSquadSize,
-      6000000
+      settings.basePrices?.[0]?.price ?? 6000000,
+      settings
     );
 
     if (!validation.valid) {
@@ -1782,7 +1797,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (overseasSquad.length >= f.maxOverseas) return false;
         }
 
-        const minInc = highestBid ? getNextMinimumIncrement(highestBid.amount) : 0;
+        const minInc = highestBid ? getNextMinimumIncrement(highestBid.amount, settings.basePrices) : 0;
         const proposed = highestBid ? highestBid.amount + minInc : currentPlayer.basePrice;
         const slotsNeeded = Math.max(0, f.minSquadSize - squad.length - 1);
         const reserveBudget = slotsNeeded * 6000000;
@@ -1884,7 +1899,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } else if (rtmState.stage === "awaiting_raise" && rtmState.highestBidderFranchiseId !== manualTeamId) {
         // Highest bidder is a bot, raise by minimum increment within 3.5s
         botRtmTimeout = setTimeout(() => {
-          const minInc = getNextMinimumIncrement(rtmState.initialBidAmount);
+          const minInc = getNextMinimumIncrement(rtmState.initialBidAmount, settings.basePrices);
           submitRtmRaise(rtmState.initialBidAmount + minInc);
         }, 3500);
       } else if (rtmState.stage === "rtm_decision" && rtmState.originalFranchiseId !== manualTeamId) {
@@ -1983,6 +1998,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const startAuction = () => {
+    if (!players.some(player => player.status === "upcoming" || player.status === "live")) return;
     let currentPool = players;
     if (settings.playerOccurrenceOrder === "random") {
       const upcoming = players.filter((p) => p.status === "upcoming");
@@ -1994,6 +2010,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       currentPool = players.map((p) => (p.status === "upcoming" ? upcoming[uIdx++] : p));
       setPlayers(currentPool);
     }
+    const openingIndex = ["live", "upcoming"].includes(currentPool[currentPlayerIndex]?.status)
+      ? currentPlayerIndex : currentPool.findIndex(player => player.status === "upcoming" || player.status === "live");
+    setCurrentPlayerIndex(openingIndex);
     const duration = settings.defaultTimerSeconds || 30;
     const expiresAt = Date.now() + duration * 1000;
     setAuctionStatus("Live");
@@ -2010,7 +2029,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       isTimerRunning: true,
       timer: duration,
       timerExpiresAt: expiresAt,
-      currentPlayerIndex,
+      currentPlayerIndex: openingIndex,
       currentBids: [],
       franchiseStatuses: {},
       rtmState: null,
@@ -2167,6 +2186,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const retainPlayer = (franchiseId: string, playerId: string, price: number) => {
+    if (role !== "admin" && settings.signingsLocked) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     const player = players.find((p) => p.id === playerId);
     if (!franchise || !player) return;
@@ -2202,6 +2222,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const directSignPlayer = (franchiseId: string, playerId: string, price: number) => {
+    if (role !== "admin" && settings.signingsLocked) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     const player = players.find((p) => p.id === playerId);
     if (!franchise || !player) return;
@@ -2314,6 +2335,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Retain a single PSL 11 squad player for a specific franchise
   const retainPsl11SquadPlayer = (franchiseId: string, pslPlayer: Psl11SquadPlayer) => {
+    if (role !== "admin" && settings.signingsLocked) return;
     const franchise = franchises.find((f) => f.id === franchiseId);
     if (!franchise) return;
 
@@ -2477,6 +2499,24 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  // Commit the related roster, budget and player edits as one room update.
+  const saveSetup = (setup: AuctionSetup) => {
+    if (role !== "admin") return;
+    const switching = settings.id !== setup.settings.id;
+    if (switching && ["Live", "Paused"].includes(auctionStatus)) return;
+    const reset = switching ? {
+      auctionStatus: "Ready", currentBids: [], franchiseStatuses: {}, rulePreset: setup.settings.rulePreset,
+      isTimerRunning: false, timerExpiresAt: null, timer: setup.settings.defaultTimerSeconds,
+      announcementOverlay: null, rtmState: null, eventLogs: [], watchlists: [], messages: [],
+    } : {};
+    const queue = switching || ["Draft", "Configuration", "Ready"].includes(auctionStatus)
+      ? { currentPlayerIndex: Math.max(0, setup.players.findIndex(p => p.status === "upcoming")) } : {};
+    const state = { ...setup, ...reset, ...queue };
+    if (switching) lastFinalizedIdxRef.current = null;
+    applySyncedState(state);
+    broadcastSync(state);
+  };
+
   const updateSettings = (newSettings: Partial<AuctionSettings>) => {
     const updated = { ...settings, ...newSettings };
     setSettings(updated);
@@ -2487,6 +2527,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   return (
     <AuctionContext.Provider
       value={{
+        saveSetup,
         role,
         authenticatedFranchiseId,
         activeFranchise,

@@ -10,7 +10,7 @@ type FrameProps = {
   onSignUp: () => void;
 };
 
-function usePreference(key: string, initial: boolean) {
+export function usePreference(key: string, initial: boolean) {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     try {
@@ -24,7 +24,7 @@ function usePreference(key: string, initial: boolean) {
   }] as const;
 }
 
-function Brand({ onBack }: Pick<FrameProps, "onBack">) {
+export function Brand({ onBack }: Pick<FrameProps, "onBack">) {
   return (
     <button className="hd-brand" onClick={onBack} aria-label="Hammerdown home">
       <svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
@@ -73,8 +73,7 @@ export function Reviews() {
   );
 }
 
-export function HammerdownFrame({ children, home, onBack, onSignIn, onSignUp }: FrameProps) {
-  const [bright, setBright] = usePreference("hammerdown.bright", false);
+export function useMotionPreference() {
   const [motion, setMotion] = usePreference("hammerdown.motion", true);
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
@@ -84,10 +83,15 @@ export function HammerdownFrame({ children, home, onBack, onSignIn, onSignUp }: 
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, []);
-  const moving = motion && !reduced;
+  return { moving: motion && !reduced, reduced, toggleMotion: () => setMotion(!motion) };
+}
+
+export function HammerdownFrame({ children, home, onBack, onSignIn, onSignUp }: FrameProps) {
+  const [bright, setBright] = usePreference("hammerdown.bright", false);
+  const { moving, reduced, toggleMotion } = useMotionPreference();
   const motionControl = (
     <button type="button" className="hd-motion" aria-pressed={moving} disabled={reduced}
-      aria-label={reduced ? "Motion disabled by device settings" : "Motion"} onClick={() => setMotion(!motion)}>
+      aria-label={reduced ? "Motion disabled by device settings" : "Motion"} onClick={toggleMotion}>
       <Asterisk size={17} strokeWidth={1.5} /><span>Motion {moving ? "on" : "off"}</span>
     </button>
   );

@@ -47,6 +47,18 @@ export default function JoinAuctionPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Keep one-time codes out of server logs, referrers and public auction state.
+  React.useEffect(() => {
+    const invite = new URLSearchParams(window.location.hash.slice(1));
+    const team = invite.get("team");
+    const code = invite.get("invite");
+    if (team && code && franchises.some(f => f.id === team)) {
+      setSelectedFranchiseId(team);
+      setInviteCodeInput(code);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [franchises]);
+
   const handleOpenClaimModal = (franchiseId: string) => {
     const f = franchises.find((team) => team.id === franchiseId);
     if (!f) return;
