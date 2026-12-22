@@ -7,7 +7,7 @@ import { FranchiseLogo } from "@/components/FranchiseLogo";
 import { Gavel, CheckCircle2, XCircle, Sparkles, Trophy, X } from "lucide-react";
 
 export const AuctionAnnouncementOverlay: React.FC = () => {
-  const { announcementOverlay, dismissAnnouncementOverlay } = useAuction();
+  const { announcementOverlay, dismissAnnouncementOverlay,authenticatedFranchiseId } = useAuction();
   const [countdown, setCountdown] = useState<number>(4);
 
   useEffect(() => {
@@ -87,7 +87,7 @@ export const AuctionAnnouncementOverlay: React.FC = () => {
 
         {/* Main Title & Status */}
         <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase mt-2">
-          {isSold ? "SOLD!" : "UNSOLD"}
+          {isSold ? (authenticatedFranchiseId===franchise?.id?"YOURS!":"SOLD!") : "UNSOLD"}
         </h2>
 
         {/* Player Spotlight Info */}

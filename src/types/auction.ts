@@ -60,6 +60,7 @@ export interface Player {
   hasPlayedPSL?: boolean;
   statsType?: 'PSL' | 'T20';
   lastPSLTeam?: string;
+  lastPSLPrice?: number;
   kitDescription?: string;
   // ESPNcricinfo profile link
   cricinfoUrl?: string;
@@ -110,6 +111,7 @@ export interface Bid {
 }
 
 export interface AuctionSettings {
+  deleted?: boolean;
   id: string;
   name: string;
   roomCode: string;
@@ -127,6 +129,7 @@ export interface AuctionSettings {
   minUncappedU23PlayingXI: number;
   maxRetentions: number;
   maxDirectForeignSignings: number;
+  openingQueue?: string[];
   defaultTimerSeconds: number;
   timerResetSeconds: number;
   extensionSeconds: number;
@@ -153,6 +156,7 @@ export interface AuctionSettings {
   minOverseasSquad?: number;
   maxOverseasSquad?: number;
   maxSignings?: number;
+  lastSeason?: {team:string;name:string;price:number;playerId?:string}[];
   maxAdditionalSignings?: number;
   signingsLocked?: boolean;
   directSigningBonus?: number;

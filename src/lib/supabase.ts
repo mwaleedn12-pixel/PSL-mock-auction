@@ -44,7 +44,7 @@ export const DEFAULT_ROOM_ID = "psl12-main";
 /**
  * Fetch remote auction room state from Supabase
  */
-export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID): Promise<Record<string, unknown> | null> {
+export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID, onError?:()=>void): Promise<Record<string, unknown> | null> {
   const client = getSupabase();
   if (!client) return null;
 
@@ -56,6 +56,7 @@ export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID):
       .maybeSingle();
 
     if (error) {
+      onError?.();
       console.warn("Supabase fetchRemoteAuctionState warning:", error.message);
       return null;
     }
@@ -64,6 +65,7 @@ export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID):
       return data.state as Record<string, unknown>;
     }
   } catch (err) {
+    onError?.();
     console.warn("Supabase fetch error:", err);
   }
 

@@ -164,7 +164,6 @@ function Gavel() {
         <path d="M255 311C270 328 347 328 361 311M255 349C270 366 347 366 361 349M249 388C249 410 367 410 367 388" fill="none" stroke="#eaf2ff" opacity=".65" />
         <ellipse cx="308" cy="272" rx="59" ry="17" fill="#cddcff" />
         <ellipse cx="308" cy="270" rx="47" ry="12" fill="#a2bae9" />
-        <text x="308" y="347" textAnchor="middle" fill="#213967" fontSize="21" fontWeight="600">H</text>
       </g>
       <path d="M468 167V183M460 175H476" stroke="var(--card-edge)" strokeOpacity=".53" strokeWidth="1.5" />
       <circle cx="426" cy="248" r="2" fill="#ffad95" />

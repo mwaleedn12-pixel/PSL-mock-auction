@@ -1,3 +1,4 @@
+import {useAuction} from "@/context/AuctionContext";
 import { useState, type ReactNode } from "react";
 import { FileSignature, PencilLine, Plus, Tags, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
 import { limits, money, signed, tint, useDesk, type Popup } from "./model";
@@ -19,14 +20,16 @@ function Formation({s}:{s:AuctionSettings}){
 }
 function Rule({title,tone,value,children,kind}:{title:string;tone:string;value:string;children:ReactNode;kind:"budget"|"squad"|"limits"|"tier"}){
   const {show,locked}=useDesk();
+  const {role}=useAuction();
   const Icon={budget:Wallet,squad:Users,limits:FileSignature,tier:Tags}[kind];
   return <section className="ad-rule" style={tint(tone)}>
     <span className="ad-rule-icon"><Icon/></span>
     <div className="ad-grow"><small>{title}</small><h3>{value}</h3>{children}</div>
-    <button className="ad-btn" disabled={locked} onClick={()=>show(kind)}>{kind==="tier"?<><Plus/>Add base price</>:<><PencilLine/>Edit</>}</button>
+    {role==="admin"&&<button className="ad-btn" disabled={locked} onClick={()=>show(kind)}>{kind==="tier"?<><Plus/>Add base price</>:<><PencilLine/>Edit</>}</button>}
   </section>;
 }
 export function Rules(){
+  const {role}=useAuction();
   const {room:{settings:s,franchises,players},show,changeTab,locked}=useDesk();
   const l=limits(s);
   const count=players.filter(signed).length;
@@ -54,7 +57,7 @@ export function Rules(){
         <strong>{money(price)}</strong>
         <span className="ad-grow"><TrendingUp/> <b>+{money(increment)}</b> per bid, {l.tiers[i+1]?"up to "+money(l.tiers[i+1].price):"and above"}</span>
         <small>{players.filter(p=>p.basePrice===price).length} players</small>
-        <button disabled={locked} aria-label={"Edit "+money(price)} className="ad-btn ad-square" onClick={()=>show("tier",{price})}><PencilLine/></button>
+        {role==="admin"&&<button disabled={locked} aria-label={"Edit "+money(price)} className="ad-btn ad-square" onClick={()=>show("tier",{price})}><PencilLine/></button>}
       </div>)}
     </div>
   </>;
@@ -122,7 +125,7 @@ export function RulesDialog({popup:{kind,price:original}}:{popup:Popup}){
     <Actions label="Save signing limits" onSave={()=>save({settings:form})}/>
   </ModalBox>;
   if(kind==="lock")return <ModalBox title={s.signingsLocked?"Unlock signings":"Lock signings"}>
-    <p className="ad-inset" style={tint("#ffcb65")}>{s.signingsLocked?"Allow owners to edit pre-auction signings again?":"🔒 Owners can no longer add, change or remove their signings. You still can. Unlock any time before the start."}</p>
+    <p className="ad-inset" style={tint("#ffcb65")}>{s.signingsLocked?"Allow owners to edit pre-auction signings again?":"🔒 Owners can no longer add, change or remove their signings. Unlock any time before the start."}</p>
     <Actions label={s.signingsLocked?"Unlock signings":"Lock signings"} onSave={()=>save({settings:{...s,signingsLocked:!s.signingsLocked}})}/>
   </ModalBox>;
   return null;

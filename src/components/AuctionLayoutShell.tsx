@@ -6,12 +6,17 @@ import { useAuction } from "@/context/AuctionContext";
 import { Navbar } from "./Navbar";
 
 export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { themeMode } = useAuction();
+  const { themeMode, authIssue, logoutToSpectator } = useAuction();
   const pathname = usePathname();
   const isDark = themeMode === "broadcast_dark";
 
   // Landing page gets fullscreen treatment — no navbar/footer
-  const isLandingPage = pathname === "/" || pathname === "/admin";
+  const isLandingPage = pathname === "/" || pathname === "/admin" || pathname === "/auction" || pathname === "/join" || pathname === "/account";
+
+  if(authIssue && pathname!=="/reset-password")return <main className="min-h-screen bg-slate-950 text-white grid place-items-center">
+    <div role="alert" className="p-8 rounded-2xl bg-slate-900">{authIssue}
+    <div className="flex gap-6 mt-5"><button onClick={()=>location.reload()}>Retry</button>
+    <button onClick={logoutToSpectator}>Sign out</button></div></div></main>;
 
   if (isLandingPage) {
     return <>{children}</>;

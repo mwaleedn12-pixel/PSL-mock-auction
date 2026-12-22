@@ -210,7 +210,7 @@ export const BidControls: React.FC = () => {
             {/* Only admin can start/resume auction */}
             {role === "admin" && (
               <button
-                onClick={auctionStatus === "Paused" ? resumeAuction : startAuction}
+                onClick={auctionStatus === "Paused" ? resumeAuction : ()=>startAuction()}
                 className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-black hover:bg-emerald-500 transition-colors shadow"
               >
                 {auctionStatus === "Paused" ? "Resume Auction" : "Start Live Auction"}

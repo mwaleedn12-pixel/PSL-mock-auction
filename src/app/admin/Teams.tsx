@@ -13,8 +13,6 @@ function Guide(){
   const {room,active,locked,show,changeTab,activate,invites}=useDesk();
   const {settings:s,franchises:f,players:p}=room;
   const [expanded,expand]=useState(true);
-  const owners=f.filter(t=>t.isClaimed).length;
-  const missing=f.find(t=>!t.isClaimed && !(active && invites[t.id])) || f.find(t=>!t.isClaimed);
   const l=limits(s);
   const count=p.filter(signed).length;
   const steps:[string,string,ReactNode,boolean?,boolean?][]=[
@@ -25,8 +23,7 @@ function Guide(){
     ["Players",p.length?p.length+" players · "+p.filter(v=>v.photoUrl).length+" with photos":"No players yet. A catalogue brings in a whole league at once, with photos.",p.length?
       <><button disabled={locked} onClick={()=>show("photos")}>Upload photos</button><button onClick={()=>changeTab("Players")}><Users/>See the players</button></>:
       <><button className="ad-btn ad-go" disabled={locked} onClick={()=>show("catalogue")}>Add from a player catalogue</button><button className="ad-btn" disabled={locked} onClick={()=>show("import")}>Import Excel or CSV</button></>,!!p.length],
-    ["Pre-auction signings",(count?count+" signed":"None signed yet")+" · up to "+l.total+" per team · "+(s.signingsLocked?"locked for owners":"owners can add theirs"),<><button onClick={()=>changeTab("Pre-auction signings")}>Add signings</button><button disabled={locked} onClick={()=>show("lock")}><LockKeyhole/>{s.signingsLocked?"Unlock":"Lock for owners"}</button></>],
-    ["Team owners",owners+" of "+f.length+" teams have owners. Owners bid for their team in the room.",missing?<button className="ad-btn ad-go" onClick={()=>activate("owner",missing)}><Link2/>Invite {teamName(missing)}’s owner</button>:<button onClick={()=>changeTab("Teams")}>See owners</button>,!missing],
+    ["Pre-auction signings",(count?count+" signed":"None signed yet")+" · up to "+l.total+" per team · "+(s.signingsLocked?"locked for owners":"owners can add theirs"),<><button onClick={()=>changeTab("Pre-auction signings")}>View signings</button><button disabled={locked} onClick={()=>show("lock")}><LockKeyhole/>{s.signingsLocked?"Unlock":"Lock for owners"}</button></>],
     ["Viewers","People who watch the auction live without bidding.",<button className="ad-btn" onClick={()=>activate("viewer")}><Eye/>Invite a viewer</button>,false,true],
     ["Start time",stamp(s.scheduledStartTime),<button onClick={()=>show("edit")}><PencilLine/>Change</button>,!!s.scheduledStartTime,true],
   ];
@@ -43,7 +40,7 @@ function Guide(){
   };
   return <section className="ad-guide">
     <div className="ad-line"><span className="ad-guide-icon"><Sparkles/></span>
-      <div className="ad-grow"><strong>Setup guide</strong><small>{done} of 7 steps done · {done===7?"Ready to start":(7-done)+" more before you can start"}</small></div>
+      <div className="ad-grow"><strong>Setup guide</strong><small>{done} of {required.length} steps done · {done===required.length?"Ready to start":(required.length-done)+" more before you can start"}</small></div>
       <div className="ad-progress">{required.map((r,i)=><i key={i} className={r[3]===false?"ad-todo":""}/>)}</div>
       <button className="ad-btn" aria-expanded={expanded} aria-controls="ad-steps" onClick={()=>expand(!expanded)}>{expanded?"Hide":"Show"} steps <ChevronDown/></button>
     </div>

@@ -37,11 +37,11 @@ export const limits = (s: AuctionSettings) => ({
 export function newDraft(source: AuctionSettings, name: string, scheduledStartTime: string): AuctionSetup {
   const id = crypto.randomUUID();
   return {
-    settings: { ...source, id, name, createdAt:Date.now(), roomCode:"PSL-"+id.slice(0,8).toUpperCase(),
+    settings: { ...source, lastSeason:undefined, deleted:false, openingQueue:[], id, name, createdAt:Date.now(), roomCode:"PSL-"+id.slice(0,8).toUpperCase(),
       season:"HBL PSL 2027", scheduledStartTime, totalPursePerTeam:45e7, maxQualifyingPurse:50.5e7,
       basePrices:prices, directSigningBonus:5.5e7, minSquadSize:16, maxSquadSize:20, minOverseasSquad:5,
       maxOverseasSquad:7, minUncappedU23Squad:2, maxRetentions:7, allowRetentions:true, maxDirectForeignSignings:3,
-      maxAdditionalSignings:2, maxSignings:7, signingsLocked:false, botBiddingEnabled:false },
+      maxAdditionalSignings:2, maxSignings:7, allowTradesBeforeAuction:true, signingsLocked:false, botBiddingEnabled:false },
     players:[], tradeOffers:[], franchises:teams.map(t=>({...t,ownerName:"",isClaimed:false})),
   };
 }
@@ -95,8 +95,8 @@ export function invalidSetup(room: AuctionSetup) {
 
 export const tabs = ["Teams","Players","Pre-auction signings","Trades","Rules","Squads","Playing XIs"] as const;
 export type Tab = typeof tabs[number];
-export type Modal = "create"|"edit"|"delete"|"teams"|"budget"|"tier"|"squad"|"limits"|"lock"|"viewer"|"owner"|"remove"|"import"|"catalogue"|"player"|"sign"|"trade"|"photos"|"activate";
-export type Popup = {kind:Modal; team?:Franchise; player?:Player; price?:number};
+export type Modal = "history"|"historyRemove"|"historyLink"|"historyUpload"|"clearPool"|"create"|"edit"|"delete"|"teams"|"budget"|"tier"|"squad"|"limits"|"lock"|"viewer"|"owner"|"remove"|"import"|"catalogue"|"player"|"sign"|"trade"|"photos"|"activate";
+export type Popup = {kind:Modal; trade?:import("@/types/auction").TradeOffer; team?:Franchise; player?:Player; price?:number};
 export type Desk = {
   room:AuctionSetup;
   active:boolean;

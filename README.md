@@ -131,7 +131,7 @@ The app has three roles: public spectators, team owners, and the auctioneer. Rea
 4. Sign in to the Auctioneer Room, open the franchise lobby, and generate a one-time invite for each team. Share each code privately; it expires after 72 hours and can be used once.
 5. Team owners open `/join`, choose their franchise, and register with the invite code. Spectators can open the public auction link without an account.
 
-Supabase Auth email confirmation can stay enabled. Owners confirm their email, sign in on `/join`, then enter their invite code to complete the franchise claim. Auctioneers can request a password reset from the login screen. Add `http://localhost:3000/reset-password` and your production `/reset-password` URL under **Authentication → URL Configuration → Redirect URLs** so recovery links can return to the app. Auction state writes are checked by database role and team. Watchlists are stored per franchise under RLS, and owner-channel messages use a separate authenticated table. Public room state omits both. Spectators have read-only access in secure cloud mode.
+Disable Confirm email in Supabase Auth for immediate signup. Owners claim their team using the one-time invitation link. Auctioneers can request a password reset from the login screen. Add `http://localhost:3000/reset-password` and your production `/reset-password` URL under **Authentication → URL Configuration → Redirect URLs** so recovery links can return to the app. Auction state writes are checked by database role and team. Watchlists are stored per franchise under RLS, and owner-channel messages use a separate authenticated table. Public room state omits both. Spectators have read-only access in secure cloud mode.
 
 ---
 
@@ -139,3 +139,21 @@ Supabase Auth email confirmation can stay enabled. Owners confirm their email, s
 
 MIT License. Prepared for PSL 12 Mock Auction.
 
+
+
+### Owner controls and session recovery
+
+Apply `supabase/owner_actions.sql` after `schema.sql` and `role_security.sql`. Then apply `supabase/account.sql` for account updates, reviews and deletion protections. Reapply `supabase/owner_actions.sql` to enable the choice of paying team in trades. It grants public room reads under the existing room policy, authenticated profile reads under row-level security, and a transaction for owner-only actions. Keep role tables private. Use the Supabase email provider setting to turn off Confirm email for immediate signup.
+
+Use `node scripts/role-views.test.cjs` to check rendered permissions. To test the migration without touching Supabase, install `@electric-sql/pglite` temporarily and run `node scripts/owner-actions.test.cjs`. The latter creates an in-memory database with mock user IDs.
+
+Unpublished drafts are stored in IndexedDB per account and device. Only the active room is shared. Owners use their invitation link to join, then sign in from the homepage. The room tabs use URL fragments, and the dashboard remembers the selected tab per auction in session storage.
+
+
+### Player catalogues and attendance
+
+The PSL 12 starter pool contains 309 players with 305 photos. The full catalogue has 322 players and 318 photos. In Players, open Add from a player catalogue and use Tick all to include the extra 13. The separate PSL 11 history contains 188 prices across eight franchises. Six names have no match in the starter pool. Squad replacements and manual links are scoped to the current auction.
+
+Run `node scripts/catalogue.cjs` to check prices, names, photo files and historical links. The optional `--sql` flag emits a one-time migration for the original 322-player starter room. Review the generated SQL before use. It replaces starter players in a ready room and sets the pre-auction quotas to seven combined and three direct, including up to two additional direct signings.
+
+Run `node --env-file=.env.local scripts/presence.test.cjs` with a Node version that provides WebSocket. It creates a temporary Supabase channel and verifies arrivals, departures and duplicate-tab counting. Presence is a display indicator only. The server checks user roles separately for owner actions.

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Asterisk, Moon, Sun, X } from "lucide-react";
 import "./hammerdown.css";
+import { SurfaceMotion } from "./SurfaceMotion";
+import { getSupabase } from "@/lib/supabase";
 
 type FrameProps = {
   children: ReactNode;
@@ -16,57 +18,142 @@ export function usePreference(key: string, initial: boolean) {
     try {
       const saved = localStorage.getItem(key);
       if (saved !== null) setValue(saved === "true");
-    } catch { /* Storage may be disabled. */ }
+    } catch {
+      /* Storage may be disabled. */
+    }
+    const handle = (e: Event) => setValue((e as CustomEvent<boolean>).detail);
+    window.addEventListener(key, handle);
+    return () => window.removeEventListener(key, handle);
   }, [key]);
-  return [value, (next: boolean) => {
-    setValue(next);
-    try { localStorage.setItem(key, String(next)); } catch { /* Keep this session's choice. */ }
-  }] as const;
+  return [
+    value,
+    (next: boolean) => {
+      setValue(next);
+      window.dispatchEvent(new CustomEvent(key, { detail: next }));
+      try {
+        localStorage.setItem(key, String(next));
+      } catch {
+        /* Keep this session's choice. */
+      }
+    },
+  ] as const;
 }
 
 export function Brand({ onBack }: Pick<FrameProps, "onBack">) {
   return (
     <button className="hd-brand" onClick={onBack} aria-label="Hammerdown home">
       <svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
-        <rect width="34" height="34" rx="9" fill="currentColor" />
-        <g transform="translate(5 5) skewX(-14)" fill="var(--brand-ink)">
-          <path d="M7 2H19Q21 2 21 4V7H7Q5 7 5 5V4Q5 2 7 2ZM7 7H12V19L9 22H7ZM11 11H21V15H11ZM19 7H24V22H19Z" />
+        <defs>
+          <linearGradient id="steel" x1="0" x2="0.8" y1="0" y2="1">
+            <stop stopColor="#f2f8ff" />
+            <stop offset=".46" stopColor="#b3d1ff" />
+            <stop offset="1" stopColor="#7398e4" />
+          </linearGradient>
+        </defs>
+        <rect
+          x=".5"
+          y=".5"
+          width="33"
+          height="33"
+          rx="9"
+          fill="url(#steel)"
+          stroke="#d7e7ff"
+        />
+        <g transform="skewX(-12) translate(4 0)">
+          <path d="M7 7h7v7h6V7h7v21h-7v-8h-6v8H7z" fill="#e1f2ff" />
+          <path d="M7 6h7v7h6V6h7v21h-7v-8h-6v8H7z" fill="#102446" />
+          <path
+            d="M7 6h7l-2 2H9v17l-2 2zm13 0h7l-2 2h-3v7H12l2-2h6z"
+            fill="#48689c"
+          />
         </g>
       </svg>
-      <span><strong>Hammer</strong>down</span>
+      <span>
+        <strong>Hammer</strong>down
+      </span>
     </button>
   );
 }
 
-export function InfoLink({ type, children }: { type: "Privacy" | "Terms" | "Reviews"; children: ReactNode }) {
+export function InfoLink({
+  type,
+  children,
+}: {
+  type: "Privacy" | "Terms" | "Reviews";
+  children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <button type="button" className="hd-info" onClick={() => dialog.current?.showModal()}>{children}</button>
+      <button
+        type="button"
+        className="hd-info"
+        onClick={() => dialog.current?.showModal()}
+      >
+        {children}
+      </button>
       <dialog ref={dialog} className="hd-dialog" aria-label={type}>
-        <button type="button" className="hd-close" aria-label="Close" onClick={() => dialog.current?.close()}><X size={18} /></button>
-        <h2>{type === "Terms" ? "Terms of use" : type === "Privacy" ? "Privacy policy" : "Reviews"}</h2>
-        {type === "Terms" && <p>Hammerdown is a mock cricket auction. Bids use a virtual team budget. Keep your account and invitation code private and follow the rules set by your auctioneer.</p>}
-        {type === "Privacy" && <p>Hammerdown uses your email and name for your account. An optional WhatsApp number is saved to your profile if provided. Names, bids and squads appear in the auction room. This browser remembers your theme and motion settings.</p>}
-        {type === "Reviews" && <Reviews />}
+        <button
+          type="button"
+          className="hd-close"
+          aria-label="Close"
+          onClick={() => dialog.current?.close()}
+        >
+          <X size={18} />
+        </button>
+        <h2>
+          {type === "Terms"
+            ? "Terms of use"
+            : type === "Privacy"
+              ? "Privacy policy"
+              : "Reviews"}
+        </h2>
+        {type === "Terms" && (
+          <p>
+            Hammerdown is a mock cricket auction. Bids use a virtual team
+            budget. Keep your account and invitation code private and follow the
+            rules set by your auctioneer.
+          </p>
+        )}
+        {type === "Privacy" && (
+          <p>
+            Hammerdown uses your email and name for your account. An optional
+            WhatsApp number is saved to your profile if provided. Names, bids
+            and squads appear in the auction room. This browser remembers your
+            theme and motion settings.
+          </p>
+        )}
+        {type === "Reviews" && <Reviews all />}
       </dialog>
     </>
   );
 }
 
-// Sample review cards shown in the supplied layout.
-export function Reviews() {
+export function Reviews({ all = false }: { all?: boolean }) {
+  const [items, set] = useState<
+    { name: string; rating: number; body: string }[]
+  >([]);
+  useEffect(() => {
+    getSupabase()
+      ?.rpc("psl_featured_reviews")
+      .then(({ data }) => {
+        if (data) set(data);
+      });
+  }, []);
+  if (!items.length)
+    return (
+      <p>After your auction, choose Write a review in your account menu.</p>
+    );
   return (
     <div className="hd-reviews">
-      {[
-        ["SAIM", "★★★★☆", "Very good playing with ur friends having nice time but could improve even more great who make this"],
-        ["MUHAMMAD", "★★★★★", ""],
-        ["Atsen", "★★★★★", "would appreciate a bigger player catalogue and that i dont have to make draft order manually"],
-      ].map(([name, stars, message]) => (
-        <article key={name}>
-          <strong><span>{name[0]}</span>{name}</strong>
-          <div>{stars}</div>
-          {message && <p>{message}</p>}
+      {items.slice(0, all ? 50 : 3).map(({ name, rating, body }, i) => (
+        <article key={i}>
+          <strong>
+            <span>{name[0]}</span>
+            {name}
+          </strong>
+          <div>{"★".repeat(rating) + "☆".repeat(5 - rating)}</div>
+          <p>{body}</p>
         </article>
       ))}
     </div>
@@ -83,53 +170,122 @@ export function useMotionPreference() {
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, []);
-  return { moving: motion && !reduced, reduced, toggleMotion: () => setMotion(!motion) };
+  return {
+    moving: motion && !reduced,
+    reduced,
+    toggleMotion: () => setMotion(!motion),
+  };
 }
 
-export function HammerdownFrame({ children, home, onBack, onSignIn, onSignUp }: FrameProps) {
+export function HammerdownFrame({
+  children,
+  home,
+  onBack,
+  onSignIn,
+  onSignUp,
+}: FrameProps) {
   const [bright, setBright] = usePreference("hammerdown.bright", false);
   const { moving, reduced, toggleMotion } = useMotionPreference();
   const motionControl = (
-    <button type="button" className="hd-motion" aria-pressed={moving} disabled={reduced}
-      aria-label={reduced ? "Motion disabled by device settings" : "Motion"} onClick={toggleMotion}>
-      <Asterisk size={17} strokeWidth={1.5} /><span>Motion {moving ? "on" : "off"}</span>
+    <button
+      type="button"
+      className="hd-motion"
+      aria-pressed={moving}
+      disabled={reduced}
+      aria-label={reduced ? "Motion disabled by device settings" : "Motion"}
+      onClick={toggleMotion}
+    >
+      <Asterisk size={17} strokeWidth={1.5} />
+      <span>Motion {moving ? "on" : "off"}</span>
     </button>
   );
   return (
-    <div className={home ? "hd hd-home" : "hd hd-auth"} data-theme={bright ? "bright" : "dark"} data-motion={moving ? "on" : "off"}>
+    <div
+      className={home ? "hd hd-home" : "hd hd-auth"}
+      data-theme={bright ? "bright" : "dark"}
+      data-motion={moving ? "on" : "off"}
+    >
+      <SurfaceMotion />
       <header className="hd-header">
         <Brand onBack={onBack} />
         <nav aria-label="Main navigation">
-          {!home && <span className="hd-header-label">THE CRICKET AUCTION PLATFORM</span>}
+          {!home && (
+            <span className="hd-header-label">
+              THE CRICKET AUCTION PLATFORM
+            </span>
+          )}
           <div role="group" aria-label="Appearance" className="hd-theme">
-            <button type="button" aria-label="Dark" aria-pressed={!bright} onClick={() => setBright(false)}><Moon size={14} /><span>Dark</span></button>
-            <button type="button" aria-label="Bright" aria-pressed={bright} onClick={() => setBright(true)}><Sun size={14} /><span>Bright</span></button>
+            <button
+              type="button"
+              aria-label="Dark"
+              aria-pressed={!bright}
+              onClick={() => setBright(false)}
+            >
+              <Moon size={14} />
+              <span>Dark</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Bright"
+              aria-pressed={bright}
+              onClick={() => setBright(true)}
+            >
+              <Sun size={14} />
+              <span>Bright</span>
+            </button>
           </div>
           {home ? (
             <>
-              <a className="hd-nav-link hd-contact-link" href="#contact" onClick={e => {
-                e.preventDefault();
-                document.getElementById("contact")?.scrollIntoView({ behavior: moving ? "smooth" : "instant" });
-                document.getElementById("contact-title")?.focus({ preventScroll: true });
-              }}>Contact us</a>
-              <button className="hd-nav-link" onClick={onSignIn}>Sign in</button>
-              <button className="hd-cta" onClick={onSignUp}>Sign up free <ArrowRight size={16} /></button>
+              <a
+                className="hd-nav-link hd-contact-link"
+                href="#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document
+                    .getElementById("contact")
+                    ?.scrollIntoView({
+                      behavior: moving ? "smooth" : "instant",
+                    });
+                  document
+                    .getElementById("contact-title")
+                    ?.focus({ preventScroll: true });
+                }}
+              >
+                Contact us
+              </a>
+              <button className="hd-nav-link" onClick={onSignIn}>
+                Sign in
+              </button>
+              <button className="hd-cta" onClick={onSignUp}>
+                Sign up free <ArrowRight size={16} />
+              </button>
             </>
-          ) : motionControl}
+          ) : (
+            motionControl
+          )}
         </nav>
       </header>
       {children}
       <footer className="hd-footer">
         <div>
           <span>© {new Date().getFullYear()} Hammerdown</span>
-          {home && <nav aria-label="Footer">
-            <InfoLink type="Privacy">Privacy</InfoLink>
-            <InfoLink type="Terms">Terms</InfoLink>
-            <a href="#contact">Contact</a><button onClick={onSignIn}>Sign in</button>
-          </nav>}
-          {home ? motionControl : <small>THE GAME STARTS WITH YOU.</small>}
+          {home && (
+            <nav aria-label="Footer">
+              <InfoLink type="Privacy">Privacy</InfoLink>
+              <InfoLink type="Terms">Terms</InfoLink>
+              <a href="#contact">Contact</a>
+              <button onClick={onSignIn}>Sign in</button>
+            </nav>
+          )}
+          {home ? motionControl : <small>STRIKE. SIGN. DOMINATE.</small>}
         </div>
-        {home && <p>HBL PSL and its team names and logos belong to their owners. Hammerdown is independent and not affiliated with the PCB or the HBL PSL.</p>}
+        {home && (
+          <p>
+            HBL PSL and its team names and logos belong to their owners.
+            Hammerdown is independent and not affiliated with the PCB or the HBL
+            PSL.
+          </p>
+        )}
       </footer>
     </div>
   );

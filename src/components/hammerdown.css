@@ -624,3 +624,35 @@
   .hd-promises { font-size: 12px; }
   .hd-links { font-size: 11px; }
 }
+
+/* Keep the light on a composited layer. Only one local surface tracks the pointer. */
+.hd-cursor{position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:40;will-change:transform}
+.hd-cursor:before,.hd-cursor:after{content:"";position:absolute;inset:-180px;background:radial-gradient(closest-side,#7b9bff17,transparent);pointer-events:none}
+.hd-cursor:after{inset:-58px;background:radial-gradient(closest-side,#48baff38,#4795fd14 53%,transparent)}
+.hd[data-theme=bright] .hd-cursor{opacity:.63}
+.hd[data-motion=off] .hd-cursor,.hd:has(dialog[open]) .hd-cursor{display:none}
+.hd .hd-field>div input:focus-visible{outline:0;box-shadow:none}
+.hd .hd-hero .hd-copy h1{font-size:clamp(48px,5.7vw,86px);line-height:1.01;letter-spacing:-.045em}
+.hd-copy h1 span{display:block}
+.hd-email strong,.hd-reviews p{overflow-wrap:anywhere}
+.hd .hd-eyebrow{letter-spacing:.15em;text-transform:uppercase}
+.hd-home section>.hd-eyebrow,.hd-league div>.hd-eyebrow{display:block;margin:0 0 12px}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ .hd[data-motion=on] [data-lit]:not(.ad-btn,.ad-auction,.ad-banner,.ad-preset,.hd-cta,.ad-dialog,[aria-pressed=true],.ad-team,.ad-field,.hd-field>div){
+ background-image:radial-gradient(230px circle at var(--px) var(--py),#6aafff24,transparent 95%);
+ border-color:color-mix(in srgb,var(--tone,var(--link)) 56%,transparent);
+ }
+ .hd[data-motion=on] :is(.hd-brand svg,.ad-face img,.ad-row,.ad-history,.ad-inset,.ad-rule,.ad-task,.ad-menu>*,.hd-stars button,.ad-tabs button,.ad-account summary,.ad-account summary>svg,.hd-standing,.hd-plate,.hd-theme button,.ad-crest img){transition:transform .25s cubic-bezier(.2,.8,.2,1),background-color .18s,border-color .18s,color .18s,box-shadow .25s}
+ .hd[data-motion=on] .hd-brand:hover svg{transform:perspective(190px) rotateY(-18deg) rotate(-7deg) scale(1.08)}
+ .hd[data-motion=on] :is(.ad-rule,.ad-task,.ad-row,.ad-inset,.hd-standing,.ad-history):hover{transform:translateY(-2px);box-shadow:0 9px 25px #02081818}
+ .hd[data-motion=on] :is(.ad-row,.ad-player,.ad-team,.ad-task,.hd-standing):hover :is(.ad-face img,.ad-crest img){transform:scale(1.08) rotate(-3deg)}
+ .hd[data-motion=on] :is(.ad-tabs,.ad-menu) :is(button,a):hover{transform:translateY(-1px)}
+ .hd[data-motion=on] .ad-account[open] .ad-menu{transform-origin:top right;animation:hd-dropdown .26s cubic-bezier(.2,.8,.2,1)}
+ .hd[data-motion=on] .hd-stars button:hover{transform:scale(1.18) rotate(-8deg)}
+ .hd[data-motion=on] .hd-motion-switch:hover svg{animation:hd-spin 3s linear infinite}
+ .hd[data-motion=on] .ad-amount:focus-within,.hd[data-motion=on] .ad-step:focus-within{transition:box-shadow .2s,border-color .2s}
+}
+@keyframes hd-spin{to{transform:rotate(360deg)}}
+@keyframes hd-dropdown{from{opacity:0;transform:translateY(-9px) scale(.95)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.hd .hd-cursor{display:none}.hd *,.hd *:before,.hd *:after{transition:none!important;animation:none!important}}
+.hd[data-motion=off] *,.hd[data-motion=off] *:before,.hd[data-motion=off] *:after{transition:none!important;animation:none!important}

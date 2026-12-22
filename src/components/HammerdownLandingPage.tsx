@@ -12,7 +12,7 @@ type LandingProps = {
   onWatchLive: () => void;
 };
 
-const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
+const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "support.hammerdown@gmail.com";
 const crestColors = [
   ["iu", "#ff655e"], ["kk", "#65a9ff"], ["lq", "#bae83b"], ["ms", "#58dba0"],
   ["pz", "#f5cb37"], ["qg", "#ba9aff"], ["hhk", "#dfb86e"], ["raw", "#a8ff2c"],
@@ -20,9 +20,9 @@ const crestColors = [
 
 type Item = [LucideIcon, string, string];
 const steps: Item[] = [
-  [UserRound, "Sign up free", "Create your organization, then an auction with the HBL PSL teams."],
+  [UserRound, "Sign up free", "Create an auction with the HBL PSL teams."],
   [FileSpreadsheet, "Set it up", "Players from a catalogue with their photos, or from Excel. Base prices, squad rules and retentions. The setup guide shows every step."],
-  [UsersRound, "Invite owners", "One owner per team, invited by team code. They see the players, the rules and their squad before the start."],
+  [UsersRound, "Invite owners", "One owner per team, invited by private link. They see the players, the rules and their squad before the start."],
   [Gavel, "Go live", "The room on the big screen, owners bidding from their phones, every bid, sale and purse updates for everyone at once."],
 ];
 const features: Item[] = [
@@ -72,8 +72,8 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
     <main className="hd-content" ref={main}>
       <section className="hd-hero">
         <div className="hd-copy">
-          <span className="hd-eyebrow">THE CRICKET AUCTION PLATFORM</span>
-          <h1>Your league’s player auction, <span>live</span>.</h1>
+          <span className="hd-eyebrow">The Power of the Bid.</span>
+          <h1>Outsmart. Outbid. <span>Outplay.</span></h1>
           <p>Bring in the players, hand each team to its owner, and run the room on the big screen while owners bid from their phones.</p>
           <button className="hd-cta" onClick={onSignUp}>Sign up free <ArrowRight size={17} /></button>
           <ul className="hd-promises">
@@ -88,7 +88,7 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
       <section className="hd-league">
         <div data-reveal="0">
           <span className="hd-plate"><img src="/hammerdown/psl.png" alt="HBL PSL" /></span>
-          <h2>Built for the HBL PSL</h2>
+          <span className="hd-eyebrow">Own the Game.</span><h2>Built for the HBL PSL</h2>
           <p>All eight teams with their crests and colours, ready in every auction. More leagues are on the way.</p>
         </div>
         <ul className="hd-crests">
@@ -108,11 +108,11 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
       </section>
 
       <section className="hd-how">
-        <h2>How it works</h2>
+        <span className="hd-eyebrow">Built by Bids.</span><h2>How it works</h2>
         <Highlights items={steps} numbered />
       </section>
       <section className="hd-room">
-        <h2>The room <span className="hd-chip">Sample</span></h2>
+        <span className="hd-eyebrow">Let the Hammer Decide.</span><h2>The room <span className="hd-chip">Sample</span></h2>
         <div data-reveal="0">
           <Tilt room>
             <button onClick={onWatchLive} aria-label="Watch live as spectator" title="Watch live as spectator">
@@ -123,16 +123,16 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
         </div>
       </section>
       <section className="hd-benefits">
-        <h2>What you get</h2>
+        <span className="hd-eyebrow">Bid Beyond Limits.</span><h2>What you get</h2>
         <Highlights items={features} />
       </section>
       <section className="hd-feedback">
-        <h2>Featured reviews</h2>
+        <span className="hd-eyebrow">Every Bid. Every Battle.</span><h2>Featured reviews</h2>
         <Reviews />
         <InfoLink type="Reviews">See all reviews <ArrowRight size={14} /></InfoLink>
       </section>
       <section id="contact" className="hd-contact">
-        <h2 tabIndex={-1} id="contact-title">Contact us</h2>
+        <span className="hd-eyebrow">Outsmart. Outbid. Outplay.</span><h2 tabIndex={-1} id="contact-title">Contact us</h2>
         <p>Questions, or help with your auction? Reach the platform administrator.</p>
         <span className="hd-chip">Platform administrator</span>
         <EmailCard />

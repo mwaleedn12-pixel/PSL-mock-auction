@@ -129,7 +129,7 @@ export default function SquadsPage() {
       </div>
 
       {viewMode === "psl11" ? (
-        <Psl11RetentionManager />
+        <a href="/auction#signings">Pre-auction signings →</a>
       ) : (
         <>
           {/* Franchise Selector Pills */}

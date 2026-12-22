@@ -1,50 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { useEffect, useState, type ReactNode } from "react";
+
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Asterisk, CalendarDays, ChevronDown, Gavel, LockKeyhole, LogOut, Moon, Plus, Settings2, Shield, Sun, Trash2 } from "lucide-react";
-import { Brand, useMotionPreference, usePreference } from "@/components/HammerdownFrame";
+import { ArrowLeft, ArrowRight, CalendarDays, Gavel, LockKeyhole, Plus, Shield, Trash2 } from "lucide-react";
+import { useMotionPreference, usePreference } from "@/components/HammerdownFrame";
 import { useAuction, type AuctionSetup } from "@/context/AuctionContext";
 import type { AdminUser, Franchise } from "@/types/auction";
 import { DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Stack } from "./ui";
 import { AuctionDesk, TeamDialogs } from "./Teams";
 import { RulesDialog } from "./Rules";
+import {applyHistory} from "./History";
 import { PoolDialog } from "./Players";
 import { RosterDialog } from "./Rosters";
 import "./admin.css";
 
-function Header({user,home,children}:{user?:AdminUser|null;home:()=>void;children:ReactNode}) {
-  const [bright,setBright]=usePreference("hammerdown.bright",false);
-  const {moving,reduced,toggleMotion}=useMotionPreference();
-  const halo=useRef<HTMLDivElement>(null);
-  const {logoutToSpectator}=useAuction();
-  const router=useRouter();
-  return <div className="hd ad" data-theme={bright?"bright":"dark"} data-motion={moving?"on":"off"}
-    onPointerMove={event=>{
-      if(!halo.current || event.pointerType!=="mouse") return;
-      halo.current.style.transform=`translate3d(${event.clientX}px,${event.clientY}px,0)`;
-      halo.current.hidden=false;
-    }}
-    onPointerLeave={()=>{if(halo.current) halo.current.hidden=true}}>
-    {moving && <div ref={halo} className="ad-halo" aria-hidden="true" hidden/>}
-    <header className="ad-bar ad-line">
-      <Brand onBack={home}/>
-      <button className="ad-btn ad-square" aria-label="Change theme" onClick={()=>setBright(!bright)}>{bright?<Moon/>:<Sun/>}</button>
-      {user && <details className="ad-account">
-        <summary><span>{user.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><div>{user.name}<small>Auctioneer</small></div><ChevronDown/></summary>
-        <div className="ad-menu">
-          <button onClick={e=>{e.currentTarget.closest("details")!.open=false;home()}}><Gavel/>Dashboard</button>
-          <Link href="/admin/controls"><Settings2/>Advanced controls</Link>
-          <Link href="/auction"><Gavel/>Live room</Link>
-          <button disabled={reduced} aria-pressed={moving} onClick={toggleMotion}><Asterisk/>{reduced?"Motion off on device":moving?"Motion on":"Motion off"}</button>
-          <button onClick={()=>{logoutToSpectator();router.replace("/")}}><LogOut/>Sign out</button>
-        </div>
-      </details>}
-    </header>
-    <main className="ad-main">{children}</main>
-  </div>;
+import {AccountBar} from "@/components/AccountBar";
+import {SurfaceMotion} from "@/components/SurfaceMotion";
+
+function Header({home,children}:{home:()=>void;children:ReactNode}){
+ const [bright]=usePreference("hammerdown.bright",false);
+ const {moving}=useMotionPreference();
+ return <div className="hd ad" data-theme={bright?"bright":"dark"} data-motion={moving?"on":"off"}>
+ <SurfaceMotion/><AccountBar home={home}/><main className="ad-main">{children}</main></div>
 }
 
 function CreateOptions({select}:{select:()=>void}) {
@@ -100,11 +79,12 @@ function EditAuction({room,save,remove}:{room?:AuctionSetup;save:(name:string,st
 }
 
 export default function AdminPage(){
-  const {role,adminUser}=useAuction();
+  const {adminUser,authReady}=useAuction();
   const router=useRouter();
-  if(role!=="admin" || !adminUser) return <Header home={()=>router.push("/")}>
-    <div className="ad-empty"><Shield/><h2>Auctioneer dashboard</h2>
-      <Link className="ad-btn ad-go" href="/#login">Sign in <ArrowRight/></Link></div></Header>;
+  useEffect(()=>{
+    if(authReady && !adminUser) router.replace("/");
+  },[authReady,adminUser,router]);
+  if(!authReady || !adminUser) return <main className="hd ad ad-empty">Restoring your dashboard…</main>;
   return <Workspace key={adminUser.id} user={adminUser}/>;
 }
 
@@ -120,16 +100,16 @@ function Workspace({user}:{user:AdminUser}){
   const [invites,setInvites]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(false);
   const shared:AuctionSetup={settings:app.settings, franchises:app.franchises, players:app.players, tradeOffers:app.tradeOffers};
-  const all=[shared,...saved.filter(r=>r.settings.id!==shared.settings.id)];
+  const all=app.role==="admin" ? [...(shared.settings.deleted?[]:[shared]),...saved.filter(r=>r.settings.id!==shared.settings.id)] : saved;
   const selected=all.find(r=>r.settings.id===screen);
   const room=selected || shared;
   const active=room.settings.id===shared.settings.id;
   const running=["Live","Paused"].includes(app.auctionStatus);
-  const locked=active && (running || app.auctionStatus==="Completed");
+  const locked=active && !["Draft","Configuration","Ready"].includes(app.auctionStatus);
   const close=()=>{setPopup(null);notice("")};
   const show=(kind:Popup["kind"],opts={})=>{notice("");setPopup({kind,...opts})};
   useEffect(()=>{
-    const sync=()=>{setPopup(null);setScreen(location.hash.slice(1));setTab("Teams");notice("")};
+    const sync=()=>{setPopup(null);setScreen(location.hash.slice(1));const last=sessionStorage.getItem(user.id+":"+location.hash);setTab(tabs.find(t=>t===last)||"Teams");notice("")};
     sync();
     window.addEventListener("hashchange",sync);
     drafts(user.id).then(setSaved).catch(()=>notice("Browser storage unavailable. Drafts could not be loaded."));
@@ -137,7 +117,7 @@ function Workspace({user}:{user:AdminUser}){
   },[user.id]);
   const navigate=(id="")=>{
     window.history.pushState(null,"",id?"#"+id:"/admin");
-    setScreen(id);setTab("Teams");close();window.scrollTo({top:0,behavior:"instant"});
+    setScreen(id);setTab(tabs.find(t=>t===sessionStorage.getItem(user.id+":"+location.hash))||"Teams");close();window.scrollTo({top:0,behavior:"instant"});
   };
   const write=async (draft?:AuctionSetup,remove?:string)=>{
     if(busy) return false;
@@ -148,7 +128,9 @@ function Workspace({user}:{user:AdminUser}){
   };
   const save=async (changes:Partial<AuctionSetup>,keepOpen=false)=>{
     if(busy) return;
+    if(locked && (changes.settings?.signingsLocked!==undefined && changes.settings.signingsLocked!==room.settings.signingsLocked || changes.settings?.allowTradesBeforeAuction!==undefined && changes.settings.allowTradesBeforeAuction!==room.settings.allowTradesBeforeAuction)) return notice("The auction has started.");
     const updated={...room,...changes};
+    if(changes.players && !locked)updated.players=applyHistory(changes.players,updated.settings);
     const result=locked ? updated : rebalance(room,updated);
     const error=!locked && invalidSetup(result);
     if(error){notice(error);return}
@@ -168,6 +150,7 @@ function Workspace({user}:{user:AdminUser}){
     else show(action,{team});
   };
   const activate=(action:typeof next,team?:Franchise)=>{
+    if(app.role!=="admin") return notice("Shared auctions require database setup. Your draft is saved on this device.");
     if(action==="room" && !room.players.length){
       changeTab("Players");
       notice("Add players to open the auction room.");
@@ -178,7 +161,7 @@ function Workspace({user}:{user:AdminUser}){
   };
   const publish=async ()=>{
     if(running || busy) return;
-    if(!await write(shared)) return;
+    if(!shared.settings.deleted && !await write(shared)) return;
     // Owner accounts are tied to franchises across the single shared room.
     const franchises=room.franchises.map(t=>{
       const existing=shared.franchises.find(f=>f.id===t.id);
@@ -189,12 +172,14 @@ function Workspace({user}:{user:AdminUser}){
     close();proceed(next,target);
   };
   const changeTab=(t:Tab)=>{
+    sessionStorage.setItem(user.id+":"+location.hash,t);
     setTab(t);
     requestAnimationFrame(()=>document.getElementById("ad-tabs")?.scrollIntoView({block:"start"}));
   };
   const setInvite=(team:string,url:string)=>setInvites(old=>({...old,[team]:url}));
-  return <Header user={user} home={()=>navigate()}>
+  return <Header home={()=>navigate()}>
     <DeskContext.Provider value={{room,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate}}>
+    {app.roomIssue && <p className="ad-note" role="status">{app.roomIssue} <button onClick={()=>location.reload()}>Retry</button></p>}
     {screen==="create" || selected ? <button className="ad-back" onClick={()=>navigate()}><ArrowLeft/> Dashboard</button> : null}
     {screen==="create" ? <CreateOptions select={()=>show("create")}/> : selected ? <AuctionDesk key={screen} tab={tab}/> :
       <>
@@ -220,9 +205,17 @@ function Workspace({user}:{user:AdminUser}){
         </>}
       </>}
     {popup && <>
-      {(popup.kind==="create"||popup.kind==="edit") && <EditAuction room={selected} save={edit} remove={selected&&!active?()=>show("delete"):undefined}/>}
-      {popup.kind==="delete" && !active && <ModalBox title="Delete auction"><p>Delete the draft “{room.settings.name}” and its setup from this browser?</p>
-        <Actions label="Delete auction" disabled={busy} onSave={async()=>{if(await write(undefined,room.settings.id))navigate()}}/></ModalBox>}
+      {(popup.kind==="create"||popup.kind==="edit") && <EditAuction room={selected} save={edit} remove={selected?()=>show("delete"):undefined}/>}
+      {popup.kind==="delete" && selected && <ModalBox title="Delete auction"><p>{active&&running?"Finish the live auction before deleting it.":active?"Delete “"+room.settings.name+"” for everyone? This clears the player list, results and auction setup. Team accounts will be kept.":"Delete “"+room.settings.name+"” and its setup from this browser?"}</p>
+        <Actions label="Delete auction" disabled={busy||(active&&(running||!app.isCloudConnected))} onSave={async()=>{
+ if(active){
+ const blank=newDraft(room.settings,"No active auction","");
+ blank.settings.deleted=true;
+ blank.franchises=blank.franchises.map(f=>{const prev=room.franchises.find(t=>t.id===f.id);return {...f,isClaimed:prev?.isClaimed,ownerName:prev?.ownerName||"",claimedByUserId:prev?.claimedByUserId}});
+ if(!await app.deleteSharedAuction(blank))return notice("Could not delete this auction. Refresh and try again.");
+ }
+ if(await write(undefined,room.settings.id))navigate()
+ }}/></ModalBox>}
       {popup.kind==="activate" && <ModalBox title="Use the shared room">
         <p>{running?"Finish the live auction before switching rooms.":"This makes "+room.settings.name+" the shared auction. The current setup will be saved as a draft in this browser. Franchise accounts stay with their teams."}</p>
         <Actions label="Use this auction" disabled={busy||running} onSave={publish}/>

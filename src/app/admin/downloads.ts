@@ -161,3 +161,27 @@ export async function downloadTeam(format:string,section:string,s:AuctionSetting
   aLink.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+
+export async function downloadTrade(a:Franchise,b:Franchise,t:import("@/types/auction").TradeOffer,give:Player|undefined,take:Player|undefined){
+  const canvas=document.createElement("canvas");
+  canvas.width=1080;canvas.height=1080;
+  const c=canvas.getContext("2d")!;
+  c.fillStyle="#09101d";c.fillRect(0,0,1080,1080);
+  c.textAlign="center";c.fillStyle="#ffd76c";c.font="italic bold 78px Arial";
+  c.fillText("TRADE CONFIRMED",540,160);
+  for(const i of [0,1]){
+    const team=i?b:a;
+    const x=288+i*504, player=i?give:take;
+    const tone=palette[team.id]?.[0]||team.primaryColor;
+    const fill=c.createLinearGradient(0,230,0,900);
+    fill.addColorStop(0,tone);fill.addColorStop(1,"#101827");
+    c.fillStyle=fill;c.beginPath();c.roundRect(x-230,230,460,650,32);c.fill();
+    const badge=await loadPhoto(team.logo);if(badge)c.drawImage(badge,x-70,255,140,140);
+    const image=player&&await loadPhoto(player.photoUrl);if(image)c.drawImage(image,x-148,404,296,296);
+    c.fillStyle="white";c.font="bold 36px Arial";c.fillText(player?.name||"Cash",x,750,410);
+    c.font="26px Arial";c.fillText(teamName(team),x,810,410)
+  }
+  c.fillText(t.offeredCash?money(t.offeredCash)+" to "+b.name:t.requestedCash?money(t.requestedCash)+" to "+a.name:"Player for player",540,952);
+  c.fillText("Hammerdown",540,1020);
+  const link=document.createElement("a");link.href=canvas.toDataURL();link.download="trade-"+t.id+".png";link.click();
+}
