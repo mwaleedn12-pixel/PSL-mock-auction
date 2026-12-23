@@ -248,6 +248,41 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   await reset();
   await assert.rejects(submit(bid),/closed/);
   console.log("PASS 30-second bidding, skip, excessive extension and expired bid checks");
+  // Run the client move builder against the real RPC with an existing audit log.
+  const ts = require("typescript");
+  const mod = new (require("module"))("bidding");
+  mod._compile(ts.transpileModule(fs.readFileSync("src/lib/bidding.ts","utf8"),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+  }).outputText, "bidding.js");
+  const { ownerMove } = mod.exports;
+  state.settings={id:"room",openedAt:123};
+  state.timerExpiresAt=Date.now()+30000;
+  state.franchises.push({id:"t2",name:"Two",remainingPurse:20000000});
+  state.eventLogs=[{id:"start",type:"start"}];
+  await reset();
+  const read=async()=> (await db.query("select state from psl_auction_rooms")).rows[0].state;
+  const move={player:"a",lot:123,team:"t1"};
+  const opening=ownerMove(state,{...move,type:"bid",bid:{...bid.currentBids[0],id:"b1"}});
+  await submit(opening);
+  const accepted=await read();
+  assert.equal(accepted.eventLogs[0].id,"start");
+  assert.equal(accepted.eventLogs[1].type,"bid");
+  assert.throws(()=>ownerMove(accepted,{...move,previousBid:"b1",type:"skip"}),/already leads/);
+  await login(2);
+  const second={...move,team:"t2",previousBid:"b1"};
+  const raise={...second,type:"bid",bid:{franchiseId:"t2",franchiseName:"Two",id:"b2",amount:1250000,playerId:"a"}};
+  await assert.rejects(submit(ownerMove(state,{...raise,previousBid:undefined})),/history/);
+  await submit(ownerMove(accepted,{...second,type:"skip"}));
+  await submit(ownerMove(await read(),raise));
+  const led=await read();
+  assert.equal(led.franchiseStatuses.t2,"active");
+  assert.equal(led.currentBids.length,2);
+  await login(1);
+  await submit(ownerMove(led,{...move,type:"out",previousBid:"b2"}));
+  const ended=await read();
+  assert.throws(()=>ownerMove(ended,{...move,type:"skip",previousBid:"b2"}),/out/);
+  assert.throws(()=>ownerMove(ended,{...move,type:"skip",lot:321}),/closed/);
+  console.log("PASS two-owner bidding, existing audit history, stale bid, skip, re-entry and out");
   await db.close();
 })().catch((e) => {
   console.error(e.message, e.position, e.where);

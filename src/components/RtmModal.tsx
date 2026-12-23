@@ -43,18 +43,11 @@ export const RtmModal: React.FC = () => {
       const remaining = Math.max(0, Math.ceil((rtmState.expiresAt! - Date.now()) / 1000));
       setRemainingSeconds(remaining);
 
-      if (remaining <= 0) {
-        clearInterval(interval);
-        if (rtmState.stage === "prompt_rtm") {
-          declineRtmInitial();
-        } else if (rtmState.stage === "rtm_decision") {
-          declineRtmFinal();
-        }
-      }
+      if (remaining <= 0) clearInterval(interval);
     }, 250);
 
     return () => clearInterval(interval);
-  }, [rtmState, declineRtmInitial, declineRtmFinal]);
+  }, [rtmState]);
 
   if (!rtmState || !rtmState.active) return null;
 

@@ -340,3 +340,52 @@
 @media(min-width:1070px) and (max-width:1330px){.stadium :is(.arena-wide,.ad-main)>nav.ad-tabs button{padding-inline:6px;font-size:12px;gap:5px}}
 @media(max-width:1069px){.stadium :is(.arena-wide,.ad-main)>nav.ad-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.stadium :is(.arena-wide,.ad-main)>nav.ad-tabs button{white-space:normal;min-width:0}}
 @media(max-width:570px){.stadium :is(.arena-wide,.ad-main)>nav.ad-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.stadium .hd-owner-bar .ad-grow{flex-basis:68%}.stadium .hd-owner-bar>div:not(.ad-grow){width:45%}.stadium .hd-owner-bar{padding:14px}}
+
+/* Full-width live scoreboard. Keep secondary navigation below the pitch. */
+.stadium .arena-wide{width:min(100%,1840px)}
+.stadium .arena-wide>.ad-panel{margin:0;padding:0}
+.stadium .live-desk>nav.ad-tabs{display:flex;flex-wrap:nowrap;overflow:auto;margin:0;min-width:0;position:static}
+.stadium .live-desk>nav.ad-tabs button{flex:1 0 auto}
+.stadium .hd-scorebar{padding:0 0 18px;position:relative;min-width:0}
+.hd-scorebar::after{content:"";position:absolute;bottom:-1px;left:0;width:100%;height:1px;background:linear-gradient(90deg,var(--lime),#48b8d3 6%,transparent 17%)}
+.hd-room-row,.hd-tools,.hd-statuses,.hd-room-actions,.hd-setup,.hd-statuses>span{display:flex;align-items:center;gap:10px}
+.hd-room-row,.hd-statuses,.hd-room-actions{flex-wrap:wrap}
+.stadium .hd-room-row .hd-room-name{margin:0;gap:16px;line-height:1.1;flex:1 1 245px}
+.hd-room-row .hd-room-name img{width:90px;height:58px;border-radius:14px;object-fit:contain}
+.hd-room-row .hd-room-name small{font-size:11px;margin-bottom:4px;color:var(--dim)}
+.hd-statuses>span{background:var(--light);border:1px solid var(--stroke);border-radius:30px;gap:7px;min-height:36px;font-weight:600;font-size:13px;padding:6px 13px}
+.hd-statuses .hd-state{text-transform:uppercase;letter-spacing:.09em;color:#c5dfff;border-color:#88baff77}
+.hd-state:before,.hd-connection:before{content:"";width:8px;height:8px;background:currentColor;box-shadow:0 0 10px;border-radius:100%}
+.hd-state[data-state=Live]{color:#ff906b;border-color:#ff906b88}
+.hd-connection[data-online=true]:before,.hd-setup strong,.hd-setup svg:last-child{color:var(--lime)}
+.hd-statuses time{color:var(--dim);font:700 20px "HD Barlow";font-variant-numeric:tabular-nums;min-width:68px}
+.hd-tools{gap:8px}
+.hd-tools button.ad-btn{padding:0;width:46px;height:46px}
+.hd-tools a.ad-btn{height:46px}
+.hd-tools svg{width:18px;height:18px}
+.hd-tools button[data-audio=true]{color:var(--lime);background:color-mix(in srgb,var(--lime) 9%,var(--surface));border-color:color-mix(in srgb,var(--lime) 50%,transparent)}
+.hd-room-actions{justify-content:flex-end;margin-top:14px}
+.hd-setup{color:var(--dim);padding:12px 16px;font-size:14px;border:1px dashed var(--stroke);border-radius:14px}
+.hd-setup:hover{border-color:var(--lime)}
+.stadium[data-theme=bright] .hd-scorebar :is(.hd-state,.hd-setup strong,.hd-setup svg:last-child,button[data-audio=true]){color:#195935}
+@media(max-width:1250px){
+  .hd-statuses{order:3;flex-basis:100%;gap:6px}
+  .hd-room-row .hd-room-name img{width:70px;height:46px}
+  .hd-statuses>span{padding:4px 9px;min-height:30px;font-size:12px}
+}
+@media(max-width:640px){
+  .hd-tools{gap:5px;flex-wrap:wrap}
+  .hd-tools button.ad-btn{width:38px;height:38px}
+  .hd-tools a.ad-btn{padding:6px 10px;height:38px}
+  .hd-statuses time{font-size:16px;min-width:0}
+  .hd-room-actions{justify-content:flex-start}
+  .hd-room-row .hd-room-name small{font-size:9px}
+}
+
+.stadium[data-room=true][data-theme=dark] .hd-scorebar:before{
+  content:"";position:absolute;inset:-24px -24px 0;
+  background:radial-gradient(ellipse at 55% 30%,#102120 0%,#0a1118 54%,#080b14 100%);
+  z-index:-1;pointer-events:none;
+}
+.stadium[data-room=true] .hd-scorebar{isolation:isolate}
+@media(max-width:660px){.stadium[data-room=true][data-theme=dark] .hd-scorebar:before{inset:-13px -14px 0}}

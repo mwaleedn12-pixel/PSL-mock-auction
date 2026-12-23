@@ -86,11 +86,12 @@ export default function Auction() {
     [feedback, notice] = useState("");
   const [popup, setPopup] = useState<Popup | null>(null);
   const { moving } = useMotionPreference();
-  const [bright] = usePreference("hammerdown.bright", false);
+  const [bright, setBright] = usePreference("hammerdown.bright", false);
   useEffect(() => {
     const sync = () => {
       const key = location.hash.slice(1);
       setTab(Object.hasOwn(tabs, key) ? key : "room");
+      if (key) window.scrollTo(0,0);
       notice("");
       setPopup(null);
     };
@@ -149,9 +150,36 @@ export default function Auction() {
     teams: franchises.length,
     results: players.filter((p) => p.status === "sold").length,
   };
+  const navigation = (
+    <nav className="ad-tabs" aria-label="Auction room tabs">
+      {Object.entries(tabs)
+        .filter(([key]) => !mine || compact || key !== "room")
+        .map(([key, label]) => {
+          const Icon = tabIcons[key];
+          return (
+            <button
+              key={key}
+              aria-pressed={tab === key}
+              onClick={() => (location.hash = key)}
+            >
+              <Icon />{" "}
+              {key === "squad" && !mine
+                ? "Squads"
+                : key === "xi" && !mine
+                  ? "Playing XIs"
+                  : label}{" "}
+              {counts[key] !== undefined && (
+                <small className="hd-count">{counts[key]}</small>
+              )}
+            </button>
+          );
+        })}
+    </nav>
+  );
   return (
     <div
       className="hd ad stadium"
+      data-room={compact}
       style={stadiumSurface(role === "team_owner" ? mine : undefined)}
       data-theme={bright ? "bright" : "dark"}
       data-motion={moving ? "on" : "off"}
@@ -179,23 +207,25 @@ export default function Auction() {
         }}
       >
         <main className={compact ? "arena-wide" : "ad-main"}>
-          <AccountBar room>
-            <span className="ad-grow" />
-            <Badge>{locked ? auctionStatus : "Lobby"}</Badge>
-            <Badge>
-              {app.roomIssue
-                ? "Local only"
-                : app.isCloudConnected
-                  ? "Connected"
-                  : "Connecting…"}
-            </Badge>
-            {admin && (
-              <Link href={home} className="ad-btn">
-                Dashboard
-              </Link>
-            )}
-          </AccountBar>
-          {app.roomIssue && (
+          {!compact && (
+            <AccountBar room>
+              <span className="ad-grow" />
+              <Badge>{locked ? auctionStatus : "Lobby"}</Badge>
+              <Badge>
+                {app.roomIssue
+                  ? "Local only"
+                  : app.isCloudConnected
+                    ? "Connected"
+                    : "Connecting…"}
+              </Badge>
+              {admin && (
+                <Link href={home} className="ad-btn">
+                  Dashboard
+                </Link>
+              )}
+            </AccountBar>
+          )}
+          {!compact && app.roomIssue && (
             <p className="ad-note" role="status">
               {app.roomIssue}{" "}
               <button onClick={() => location.reload()}>Retry</button>
@@ -233,35 +263,12 @@ export default function Auction() {
               </a>
             </section>
           )}
-          {pending > 0 && tab !== "trades" && (
+          {!compact && pending > 0 && tab !== "trades" && (
             <a href="#trades" className="ad-note ad-line">
               {pending} trade awaiting your response · Review trade →
             </a>
           )}
-          <nav className="ad-tabs" aria-label="Auction room tabs">
-            {Object.entries(tabs)
-              .filter(([key]) => !mine || compact || key !== "room")
-              .map(([key, label]) => {
-                const Icon = tabIcons[key];
-                return (
-                  <button
-                    key={key}
-                    aria-pressed={tab === key}
-                    onClick={() => (location.hash = key)}
-                  >
-                    <Icon />{" "}
-                    {key === "squad" && !mine
-                      ? "Squads"
-                      : key === "xi" && !mine
-                        ? "Playing XIs"
-                        : label}{" "}
-                    {counts[key] !== undefined && (
-                      <small className="hd-count">{counts[key]}</small>
-                    )}
-                  </button>
-                );
-              })}
-          </nav>
+          {!compact && navigation}
           <section key={tab} className="ad-panel">
             {tab === "results" ? (
               <Standings />
@@ -311,7 +318,12 @@ export default function Auction() {
                 </div>
               </>
             ) : (
-              <Room />
+              <Room
+                navigation={navigation}
+                bright={bright}
+                onTheme={() => setBright(!bright)}
+                pendingTrades={pending}
+              />
             )}
           </section>
           {popup?.kind === "lock" && admin && !locked ? (

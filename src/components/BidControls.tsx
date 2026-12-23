@@ -112,10 +112,10 @@ export const BidControls: React.FC = () => {
   const nextMinIncrement = highestBid ? getNextMinimumIncrement(highestBid.amount, settings.basePrices) : 0;
   const nextBidAmount = highestBid ? highestBid.amount + nextMinIncrement : (currentPlayer?.basePrice || 0);
 
-  const handlePlaceBid = (customAmount?: number) => {
+  const handlePlaceBid = async (customAmount?: number) => {
     setBidError(null);
     setBidSuccess(null);
-    const result = placeBid(currentActingFranchise.id, customAmount);
+    const result = await placeBid(currentActingFranchise.id, customAmount);
     if (!result.success) {
       setBidError(result.message);
     } else {

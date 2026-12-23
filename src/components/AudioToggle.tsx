@@ -5,7 +5,7 @@ import { soundEngine } from "@/lib/audio";
 import { useAuction } from "@/context/AuctionContext";
 import { Volume2, VolumeX, Mic, MicOff } from "lucide-react";
 
-export const AudioToggle: React.FC = () => {
+export const AudioToggle: React.FC<{compact?:boolean}> = ({compact}) => {
   const { themeMode } = useAuction();
   const isDark = themeMode === "broadcast_dark";
   const soundOn = useSyncExternalStore(soundEngine.subscribe, () => soundEngine.isEnabled(), () => true);
@@ -32,6 +32,10 @@ export const AudioToggle: React.FC = () => {
     if (next) soundEngine.speakAnnouncement("Voice announcer active");
   };
 
+  if (compact) return <>
+    <button className="ad-btn" data-audio={soundOn} aria-pressed={soundOn} aria-label="Auction sounds" title="Auction sounds" onClick={toggleSound}>{soundOn?<Volume2/>:<VolumeX/>}</button>
+    <button className="ad-btn" data-audio={voiceOn} aria-pressed={voiceOn} aria-label="Voice announcements" title="Voice announcements" onClick={toggleVoice}>{voiceOn?<Mic/>:<MicOff/>}</button>
+  </>;
   return (
     <div className={`flex items-center gap-1.5 rounded-full px-2 py-1 text-xs border ${isDark ? "bg-slate-900/80 border-slate-700/60" : "bg-white/90 border-slate-200 shadow-sm"}`}>
       <button

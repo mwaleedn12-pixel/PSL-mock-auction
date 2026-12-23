@@ -1,4 +1,11 @@
 import {
+  Sun,
+  Moon,
+  Maximize,
+  Settings2,
+  Users,
+  Lock,
+  ArrowRight,
   ArrowDown,
   ArrowUp,
   Gavel,
@@ -505,7 +512,17 @@ function Faces({ players }: { players: Player[] }) {
   ) : null;
 }
 
-export function Room() {
+export function Room({
+  navigation,
+  bright,
+  onTheme,
+  pendingTrades = 0,
+}: {
+  navigation?: React.ReactNode;
+  bright?: boolean;
+  onTheme?: () => void;
+  pendingTrades?: number;
+}) {
   const app = useAuction();
   const {
     players,
@@ -520,7 +537,7 @@ export function Room() {
     eventLogs,
   } = app;
   const { notice } = useDesk();
-  const present = useRoomPresence(
+  const { present, people } = useRoomPresence(
     settings.id,
     role === "team_owner" ? mine?.id : undefined,
   );
@@ -605,47 +622,118 @@ export function Room() {
       })}
     </div>
   );
+  const myStatus = mine && app.franchiseStatuses?.[mine.id];
+  const bidDisabled =
+    !live ||
+    !app.isTimerRunning ||
+    timer <= 0 ||
+    !!app.rtmState ||
+    leader === mine ||
+    app.bidPending ||
+    myStatus === "out";
   const split = Math.ceil(franchises.length / 2);
+  const needsSetup =
+    !players.some((x) => x.status === "upcoming") ||
+    app.tradeOffers.some((t) => t.status === "pending");
+  const connection = app.roomIssue
+    ? "Sync error"
+    : app.isCloudConnected
+      ? "Connected"
+      : "Connecting…";
+  const setupUrl = "/admin#" + settings.id;
   return (
     <div className="live-desk" ref={stage}>
       <RtmModal />
-      <div className="ad-wrap hd-scorebar">
-        <h2 className="ad-grow hd-room-name">
-          <img src={leagueLogo(settings)} alt={settings.season} />
-          <span>
-            <small>{settings.season} · AUCTION ROOM</small>
-            {settings.name}
-          </span>
-        </h2>
-        <Badge>{online} teams online</Badge>
-        {!lobby && (
-          <Badge>
-            {settings.autoCloseBidding === false
-              ? "Manual close"
-              : "Auto · " + settings.defaultTimerSeconds + " s"}
-          </Badge>
-        )}
-        <CountdownLabel />
-        <AudioToggle />
-        <button
-          className="ad-btn"
-          onClick={() =>
-            document.fullscreenElement
-              ? document.exitFullscreen()
-              : stage.current?.requestFullscreen()
-          }
-        >
-          Full screen
-        </button>
-        {admin && (
-          <>
+      <header className="hd-scorebar">
+        <div className="hd-room-row">
+          <h2 className="ad-grow hd-room-name">
+            <img src={leagueLogo(settings)} alt={settings.season} />
+            <span>
+              <small>{settings.season} · AUCTION ROOM</small>
+              {settings.name}
+            </span>
+          </h2>
+          <div className="hd-statuses">
+            <span className="hd-state" data-state={status}>
+              {lobby ? "Lobby" : status}
+            </span>
+            <span
+              className="hd-connection"
+              data-online={app.isCloudConnected && !app.roomIssue}
+            >
+              {connection}
+            </span>
+            <span title={online + " teams online"}>
+              <Users />
+              {people} {people === 1 ? "person" : "people"} in the room
+            </span>
+            {!lobby && (
+              <Badge>
+                {settings.autoCloseBidding === false
+                  ? "Manual close"
+                  : "Auto · " + settings.defaultTimerSeconds + " s"}
+              </Badge>
+            )}
+            <time>
+              <CountdownLabel />
+            </time>
+          </div>
+          <div className="hd-tools">
+            {admin && (
+              <button
+                className="ad-btn"
+                aria-label="Auction settings"
+                title="Auction settings"
+                onClick={() => dialog("Settings")}
+              >
+                <Settings2 />
+              </button>
+            )}
+            <AudioToggle compact />
+            <button
+              className="ad-btn"
+              title="Change theme"
+              aria-label="Change theme"
+              onClick={onTheme}
+            >
+              {bright ? <Moon /> : <Sun />}
+            </button>
+            <button
+              className="ad-btn"
+              onClick={() =>
+                document.fullscreenElement
+                  ? document.exitFullscreen()
+                  : stage.current?.requestFullscreen()
+              }
+            >
+              <Maximize />
+              <span className="sr-only">Full screen</span>
+            </button>
+            <a
+              className="ad-btn"
+              href={admin ? setupUrl : mine ? "#squad" : "/"}
+            >
+              <X /> Exit room
+            </a>
+          </div>
+        </div>
+        {admin && status !== "Completed" && (
+          <div className="hd-room-actions">
             {lobby && (
+              <a className="hd-setup" href={setupUrl}>
+                {needsSetup && (
+                  <>
+                    <Lock />
+                    Complete setup to start
+                  </>
+                )}{" "}
+                <strong>Auction setup</strong>
+                <ArrowRight />
+              </a>
+            )}
+            {lobby && !needsSetup && (
               <button
                 className="ad-btn ad-go"
-                disabled={
-                  !players.some((x) => x.status === "upcoming") ||
-                  app.tradeOffers.some((t) => t.status === "pending")
-                }
                 onClick={() => dialog("Start auction")}
               >
                 Start auction
@@ -681,18 +769,20 @@ export function Room() {
                 Undo last result
               </button>
             )}
-            <button className="ad-btn" onClick={() => dialog("Settings")}>
-              Settings
-            </button>
-          </>
+          </div>
         )}
-        <a
-          className="ad-btn"
-          href={admin ? "/admin#" + settings.id : mine ? "#squad" : "/"}
-        >
-          Exit room
+      </header>
+      {app.roomIssue && (
+        <div role="alert" className="ad-note">
+          {app.roomIssue}{" "}
+          <button onClick={() => location.reload()}>Retry</button>
+        </div>
+      )}
+      {pendingTrades > 0 && (
+        <a href="#trades" className="ad-note">
+          {pendingTrades} pending trade · Review →
         </a>
-      </div>
+      )}
       {lobby && app.tradeOffers.some((t) => t.status === "pending") && (
         <a href="#trades" className="ad-note">
           Resolve pending trades before starting →
@@ -815,42 +905,30 @@ export function Room() {
                 <div className="ad-wrap">
                   <button
                     className="ad-btn ad-go ad-grow"
-                    disabled={
-                      !live ||
-                      !app.isTimerRunning ||
-                      timer <= 0 ||
-                      !!app.rtmState ||
-                      leader === mine
-                    }
-                    onClick={() => {
-                      const r = app.placeBid(mine.id, next);
+                    disabled={bidDisabled}
+                    onClick={async () => {
+                      const r = await app.placeBid(mine.id, next);
                       notice(r.success ? "" : r.message);
                     }}
                   >
-                    {leader === mine ? "You lead" : "Bid " + money(next)}
+                    {app.bidPending
+                      ? "Confirming…"
+                      : myStatus === "out"
+                        ? "Out"
+                        : leader === mine
+                          ? "You lead"
+                          : "Bid " + money(next)}
                   </button>
                   <button
                     className="ad-btn"
-                    disabled={
-                      !live ||
-                      !app.isTimerRunning ||
-                      timer <= 0 ||
-                      !!app.rtmState ||
-                      leader === mine
-                    }
+                    disabled={bidDisabled || myStatus === "skipped"}
                     onClick={() => app.skipCurrentPlayer()}
                   >
-                    Skip
+                    {myStatus === "skipped" ? "Skipped" : "Skip"}
                   </button>
                   <button
                     className="ad-btn"
-                    disabled={
-                      !live ||
-                      !app.isTimerRunning ||
-                      timer <= 0 ||
-                      !!app.rtmState ||
-                      leader === mine
-                    }
+                    disabled={bidDisabled}
                     onClick={() => app.outCurrentPlayer()}
                   >
                     Out
@@ -1056,6 +1134,7 @@ export function Room() {
         {rail(clubs.slice(split))}
       </div>
       {mine && <OwnerBar team={mine} />}
+      {navigation}
       <div className="ad-duo">
         <section className="ad-inset">
           <div className="ad-line">
@@ -1084,12 +1163,16 @@ export function Room() {
         <section className="ad-inset">
           <h3>Activity</h3>
           {!eventLogs.length && <p>Waiting for the first action.</p>}
-          {eventLogs.slice(0, 7).map((e) => (
-            <div className="ad-row ad-line" key={e.id}>
-              <small>{new Date(e.timestamp).toLocaleTimeString()}</small>
-              {e.description}
-            </div>
-          ))}
+          {eventLogs
+            .slice()
+            .sort((a, b) => b.timestamp - a.timestamp)
+            .slice(0, 7)
+            .map((e) => (
+              <div className="ad-row ad-line" key={e.id}>
+                <small>{new Date(e.timestamp).toLocaleTimeString()}</small>
+                {e.description}
+              </div>
+            ))}
         </section>
       </div>
       {mode && (

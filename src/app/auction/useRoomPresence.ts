@@ -3,6 +3,7 @@ import { getSupabase } from "@/lib/supabase";
 
 // Only a mounted auction room counts. Multiple tabs for one franchise count once.
 export function useRoomPresence(auction: string, team?: string) {
+  const [people, setPeople] = useState(0);
   const [present, setPresent] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     const db = getSupabase();
@@ -16,17 +17,23 @@ export function useRoomPresence(auction: string, team?: string) {
       room
         .on("presence", { event: "sync" }, () => {
           if (room !== channel) return;
-          const online = Object.values(room.presenceState<{ team: string }>())
-            .flat()
+          const sessions = Object.values(
+            room.presenceState<{ team?: string }>(),
+          ).flat();
+          setPeople(sessions.length);
+          const online = sessions
             .map((v) => v.team)
-            .filter(Boolean);
+            .filter((id): id is string => !!id);
           setPresent(new Set(online));
         })
         .subscribe((status) => {
           if (room !== channel) return;
           if (status === "SUBSCRIBED") {
-            if (team) void room.track({ team });
-          } else setPresent(new Set());
+            void room.track({ team: team || "" });
+          } else {
+            setPresent(new Set());
+            setPeople(0);
+          }
         });
     }
     function leave() {
@@ -44,5 +51,5 @@ export function useRoomPresence(auction: string, team?: string) {
       window.removeEventListener("pageshow", connect);
     };
   }, [auction, team]);
-  return present;
+  return { present, people };
 }
