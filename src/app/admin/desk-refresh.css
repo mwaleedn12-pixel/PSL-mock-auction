@@ -1,0 +1,961 @@
+.hd.ad:not([data-theme="bright"]) {
+  --surface: #111b2b;
+  --surface2: #1c2b44;
+  --light: #d2e3ff09;
+  --soft: #c5ddff18;
+  --dim: #b0bfd5;
+  --edge: #a9c9ff55;
+  --stroke: #a0c1ff3a;
+}
+.ad:not([data-theme="bright"]) .ad-dialog {
+  background: linear-gradient(132deg, #20314a, #121c2c 55%, #111b2c);
+  border-color: #526c91;
+}
+.ad .ad-dialog:has(.ad-choices),
+.ad .ad-dialog[aria-label="Auction settings"] {
+  width: min(648px, calc(100% - 24px));
+}
+.ad .ad-choices {
+  gap: 12px;
+}
+.ad .ad-choices button {
+  padding: 17px 6px;
+  min-height: 165px;
+  border-radius: 20px;
+  font-size: 15px;
+  align-content: start;
+}
+.ad .ad-choices button[aria-pressed="true"] {
+  background:
+    radial-gradient(
+      ellipse at 45% 0%,
+      color-mix(in srgb, var(--tone) 32%, transparent),
+      transparent 62%
+    ),
+    var(--surface2);
+  border-color: color-mix(in srgb, var(--tone) 74%, var(--title));
+}
+.ad .ad-choices .ad-crest {
+  height: 68px;
+  width: 68px;
+  box-shadow: 0 6px 23px color-mix(in srgb, var(--tone) 32%, transparent);
+}
+.ad .ad-choices button small {
+  font-size: 13px;
+  color: color-mix(in srgb, var(--tone) 63%, var(--title));
+}
+.ad .ad-choices button:disabled {
+  opacity: 0.9;
+}
+.ad .ad-choices + p,
+.ad .ad-body small {
+  line-height: 1.45;
+}
+.hd-deal-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 13px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--stroke));
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--tone) 12%, var(--light)),
+    var(--light) 70%,
+    color-mix(in srgb, var(--second) 10%, transparent)
+  );
+  text-align: left;
+  font-size: 13px;
+}
+.hd-deal-card > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hd-deal-card > span:nth-child(3) {
+  text-align: right;
+}
+.hd-deal-card small,
+.hd-transfer-grid small,
+.hd-choice small,
+.hd-opening-tabs small,
+.hd-run-summary small {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+}
+.hd-deal-card b {
+  font:
+    700 17px "HD Barlow",
+    sans-serif;
+}
+.hd-deal-card .ad-face img,
+.hd-run-faces .ad-face img {
+  background: linear-gradient(135deg, var(--tone), var(--second));
+  object-position: top;
+}
+.hd-transfer-grid,
+.hd-kinds,
+.hd-opening-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+.hd-transfer,
+.hd-choice,
+.hd-opening-tabs button,
+.hd-run-summary {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border-radius: 17px;
+  padding: 14px;
+  background: var(--light);
+  border: 1px solid var(--stroke);
+  text-align: left;
+  color: var(--title);
+}
+.hd-transfer {
+  border-color: color-mix(in srgb, var(--tone) 52%, transparent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone) 10%, transparent),
+    var(--light)
+  );
+}
+.hd-transfer .ad-btn {
+  border: dashed 1px var(--edge);
+}
+.ad .hd-transfer .ad-crest,
+.ad .hd-partners .ad-crest {
+  width: 34px;
+  height: 34px;
+}
+.hd-player-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 270px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px 5px 3px 1px;
+}
+.hd-player-choices > button {
+  flex: none;
+  min-width: 0;
+}
+.hd-player-choices button[aria-pressed="true"] .hd-deal-card,
+.hd-player-choices button:enabled:hover .hd-deal-card {
+  border-color: var(--lime);
+}
+.hd-partners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hd-partners button {
+  display: grid;
+  justify-items: center;
+  border: 1px solid var(--stroke);
+  background: var(--light);
+  padding: 9px;
+  width: clamp(56px, 9%, 86px);
+  border-radius: 13px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.hd-partners button[aria-pressed="true"] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+.hd-kinds.hd-deals,
+.hd-opening-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+.hd-choice {
+  gap: 2px;
+  align-content: start;
+  --accent: #43efb4;
+}
+.hd-choice > span:first-child {
+  font-size: 24px;
+}
+.hd-choice[aria-pressed="true"],
+.hd-choice:enabled:hover,
+.hd-opening-tabs button[aria-pressed="true"],
+.hd-opening-tabs button:hover,
+.hd-run-summary {
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--accent, var(--lime)) 16%, transparent),
+    var(--light) 68%
+  );
+  border-color: var(--accent, var(--lime));
+  box-shadow: 0 0 20px
+    color-mix(in srgb, var(--accent, var(--lime)) 10%, transparent);
+}
+.ad .hd-choice[aria-pressed="true"] small {
+  color: color-mix(in srgb, var(--accent) 66%, var(--title));
+}
+.ad .hd-choice:disabled,
+.hd-player-choices button:disabled {
+  opacity: 0.56;
+}
+.hd-opening-tabs button,
+.hd-run-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+.hd-opening-tabs button > span:first-child {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  border-radius: 15px;
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.hd-opening-tabs button[aria-pressed="true"] > span:first-child {
+  background: var(--lime);
+  color: #162201;
+}
+.hd-opening-tabs strong,
+.hd-run-summary strong {
+  font-size: 16px;
+}
+.hd-opening-tabs small,
+.hd-run-summary small {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.hd-run-summary {
+  border-color: var(--edge);
+  margin-top: 5px;
+}
+.hd-run-summary > b {
+  font: 800 54px/1 "HD Barlow";
+  color: var(--lime);
+}
+.hd-run-faces {
+  display: flex;
+  margin-left: auto;
+}
+.hd-run-faces .ad-face {
+  border: 2px solid var(--surface);
+  margin-left: -8px;
+  width: 37px;
+  height: 44px;
+}
+.hd-run-summary .hd-run-faces {
+  margin: 0 4px 0 8px;
+}
+.hd-run-summary .ad-face {
+  width: 56px;
+  height: 62px;
+}
+.hd-run-help small {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin: 6px 0;
+}
+.hd-run-help svg {
+  color: var(--lime);
+  flex: none;
+}
+.ad .ad-dialog:has(.hd-opening-tabs) {
+  width: min(1100px, calc(100% - 24px));
+}
+.ad .ad-dialog:has(.hd-opening-tabs) .ad-actions {
+  margin-top: 12px;
+  background: transparent;
+}
+@media (max-width: 850px) {
+  .hd-opening-tabs button {
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+  .hd-opening-tabs .hd-run-faces {
+    display: none;
+  }
+  .hd-opening-tabs strong {
+    font-size: 14px;
+  }
+}
+@media (max-width: 630px) {
+  .hd-transfer-grid,
+  .hd-kinds.hd-deals {
+    grid-template-columns: 1fr;
+  }
+  .ad .ad-choices {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .hd-opening-tabs {
+    gap: 5px;
+  }
+  .hd-opening-tabs button {
+    align-content: start;
+    gap: 6px;
+    padding: 7px;
+  }
+  .hd-opening-tabs small {
+    font-size: 11px;
+  }
+  .hd-run-summary {
+    padding: 10px;
+  }
+  .hd-run-summary .ad-face {
+    width: 32px;
+    height: 36px;
+  }
+  .ad .hd-deal-card {
+    gap: 6px;
+    padding: 7px;
+    font-size: 12px;
+  }
+  .hd-deal-card small {
+    font-size: 10px;
+  }
+  .hd-deal-card b {
+    font-size: 14px;
+  }
+}
+
+.ad .hd-ipl,
+.stadium .pitch-center.hd-ipl,
+.ad .ad-auction:has(img[src^="/ipl/"]) {
+  background:
+    radial-gradient(ellipse at 82% 95%, #ad5b265c, transparent 55%),
+    linear-gradient(136deg, #2848a2, #0c2356 45%, #081434);
+  border-color: #f3bf55a6;
+  color: #fff;
+}
+.ad img[src="/ipl/ipl.png"] {
+  background: #173676;
+  object-fit: contain;
+  padding: 8px;
+  border-radius: 14px;
+}
+.ad .hd-ipl .ad-go {
+  background: linear-gradient(115deg, #ffdf91, #ffb346);
+  color: #19110b;
+}
+.ad .hd-scorebar {
+  border-bottom: 1px solid var(--stroke);
+  padding: 0 0 14px;
+}
+.hd-scorebar h2 span small {
+  display: block;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: #9ac8fe;
+  font: 600 10px "HD Sans";
+}
+.hd-scorebar h2 span {
+  font-size: clamp(22px, 2vw, 38px);
+}
+.ad .hd-squad-stats {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ad .hd-squad-stats > span {
+  display: grid;
+  gap: 3px;
+  text-transform: uppercase;
+  background: var(--light);
+  border-radius: 10px;
+  padding: 8px;
+  color: var(--dim);
+  font: 600 11px "HD Sans";
+}
+.ad .hd-squad-stats span b,
+.ad .team-rail article .hd-squad-stats b {
+  font: 800 20px/1 "HD Barlow";
+  color: var(--title);
+  white-space: nowrap;
+}
+.ad .hd-squad-stats small {
+  display: inline;
+  font-size: 14px;
+}
+.ad .team-rail .hd-squad-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.ad .team-rail .hd-squad-stats span {
+  font-size: clamp(8px, 0.58vw, 11px);
+  padding: 6px 4px;
+}
+.ad .team-rail article {
+  cursor: pointer;
+  gap: 6px;
+  padding: 12px;
+  overflow: hidden;
+  background: linear-gradient(
+    168deg,
+    color-mix(in srgb, var(--tone) 18%, var(--surface)),
+    var(--surface) 68%
+  );
+  border-color: color-mix(in srgb, var(--tone) 65%, var(--stroke));
+}
+.ad .team-rail article > b {
+  font: 800 clamp(22px, 1.45vw, 29px) / 1 "HD Barlow";
+  color: var(--title);
+}
+.ad .team-rail article > small {
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.055em;
+}
+.ad .team-rail article:is(:hover, :focus-visible, .leading) {
+  outline: 2px solid var(--tone);
+  outline-offset: 2px;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--tone) 20%, transparent);
+}
+.ad .team-rail .ad-crest {
+  width: 39px;
+  height: 39px;
+}
+.ad .team-rail article strong {
+  font-size: clamp(12px, 0.85vw, 16px);
+}
+.ad .team-rail [data-online="false"] .ad-crest {
+  opacity: 0.45;
+  filter: grayscale(1) brightness(0.75);
+}
+.ad .team-rail [data-online="true"] .ad-crest {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--tone) 45%, transparent);
+}
+.ad .hd-standing {
+  border: 1px solid var(--stroke);
+  padding: 14px;
+  border-radius: 16px;
+}
+.ad .hd-standing:first-of-type {
+  border-color: #ffd46d;
+}
+.ad .hd-standing summary {
+  cursor: pointer;
+  gap: 13px;
+}
+.ad .hd-standing progress {
+  accent-color: var(--tone);
+  width: clamp(85px, 12vw, 220px);
+}
+.hd-rank {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+}
+.hd-standing:first-of-type .hd-rank {
+  background: #ffce57;
+  color: #141005;
+}
+.ad .hd-auto.ad-inset {
+  padding: 20px;
+  background: var(--light);
+  gap: 15px;
+}
+.ad .hd-auto.ad-inset > div {
+  flex: 1 1 190px;
+}
+.ad .hd-auto.ad-inset small {
+  font-size: 14px;
+  font-weight: 400;
+  margin-top: 6px;
+}
+.ad .hd-auto.ad-inset > svg {
+  width: 42px;
+  height: 42px;
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 14px;
+}
+.stadium .pitch-center:not(.hd-ipl) {
+  background:
+    radial-gradient(
+      circle 250px at var(--px, 50%) var(--py, 50%),
+      var(--spotlight, transparent),
+      transparent
+    ),
+    radial-gradient(ellipse at 5% -10%, #476f34bb, transparent 49%),
+    radial-gradient(ellipse at 50% 123%, #83993450, transparent 36%),
+    linear-gradient(150deg, #174028, #081f14 72%, #0f321e);
+  border-color: #95d46866;
+}
+.stadium .pitch-center:before,
+.stadium .pitch-center:after {
+  background: linear-gradient(#f6ffde50, #eaffce00);
+  clip-path: polygon(63% 0, 64% 0, 74% 100%, 52% 100%);
+}
+.stadium .pitch-center:after {
+  clip-path: polygon(85% 0, 86% 0, 98% 100%, 76% 100%);
+}
+.stadium .pitch-center .wait-copy h1 {
+  font:
+    800 clamp(33px, 3.5vw, 72px) / 1 "HD Barlow",
+    sans-serif;
+  max-width: none;
+  color: #f5ffe7;
+  margin: 0;
+  letter-spacing: -0.015em;
+}
+.stadium .wait-copy > small,
+.stadium .hd-next-strip > small,
+.stadium .hd-preflight > small {
+  font-size: 12px;
+  color: #c9fb70;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+}
+.hd-counts > span,
+.hd-next-strip .ad-wrap > span,
+.stadium .hd-edit-queue.ad-btn {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  background: #ffffff0a;
+  border: 1px solid #cffa6436;
+  border-radius: 32px;
+  color: #d5ebbf;
+  padding: 7px 13px;
+  font-size: 14px;
+}
+.hd-counts b {
+  font: 800 18px "HD Barlow";
+  color: #fbffeb;
+}
+.hd-preflight,
+.hd-next-strip {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  background: #06190f66;
+  border: 1px solid #c6f95750;
+  border-radius: 18px;
+  padding: 16px;
+  max-width: 100%;
+  width: fit-content;
+}
+.hd-preflight strong:not(:first-of-type) {
+  border-top: 1px solid #fff2;
+  padding-top: 11px;
+  width: 100%;
+}
+.hd-preflight p {
+  font-size: 13px;
+  margin: 0;
+}
+.hd-next-strip {
+  border-style: dashed;
+}
+.hd-next-strip .ad-wrap > span {
+  font-weight: 700;
+  padding: 3px 11px 3px 4px;
+  color: #fff;
+  border: 0;
+  background: #fff1;
+}
+.hd-next-strip .ad-face {
+  width: 27px;
+  height: 27px;
+}
+.hd-edit-queue {
+  justify-self: start;
+}
+.stadium .club-ring {
+  background: none;
+  border-color: transparent;
+  max-width: 520px;
+  box-shadow: none;
+}
+.stadium .club-ring > span .ad-crest {
+  width: 12cqi;
+  height: 12cqi;
+}
+.stadium .club-ring > strong {
+  width: 24%;
+  font-size: 8cqi;
+}
+.stadium .club-ring strong small {
+  font-size: 2.45cqi;
+  letter-spacing: 0;
+}
+@media (min-width: 1101px) {
+  .stadium .pitch {
+    grid-template-columns: minmax(205px, 1fr) minmax(0, 4.25fr) minmax(
+        205px,
+        1fr
+      );
+    gap: 18px;
+    align-items: center;
+  }
+  .stadium .pitch-center {
+    min-height: clamp(590px, 73vh, 900px);
+    align-self: stretch;
+  }
+  .stadium .team-rail {
+    align-self: center;
+  }
+  .stadium .pitch-center .waiting {
+    grid-template-columns: 1.22fr 1fr;
+  }
+}
+@media (min-width: 1550px) {
+  .hd-next-block:has(.hd-next-strip) {
+    grid-template-columns: 1fr auto;
+  }
+  .hd-next-block > :nth-child(-n + 4) {
+    grid-column: 1/-1;
+  }
+  .hd-next-strip {
+    grid-area: 5/2/7/3;
+  }
+}
+
+.stadium .duel {
+  grid-template-columns: 1.12fr 1fr;
+  gap: 22px;
+  align-items: stretch;
+}
+.stadium .duel .hd-lot {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  align-items: center;
+  gap: clamp(12px, 1.3vw, 28px);
+  min-width: 0;
+  text-align: left;
+}
+.stadium .hd-lot .ad-face {
+  width: 100%;
+  height: 100%;
+  min-height: 265px;
+  max-height: 480px;
+  aspect-ratio: auto;
+  border-radius: 28px;
+  border: 2px solid color-mix(in srgb, var(--tone) 54%, #c0efff);
+  background: linear-gradient(148deg, #517492, #082534);
+  overflow: hidden;
+  font: 800 80px "HD Barlow";
+}
+.stadium .hd-lot .ad-face img {
+  background: transparent;
+  object-fit: cover;
+  object-position: 50% top;
+}
+.stadium .duel .hd-lot h1 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: 800 clamp(29px, 2.55vw, 52px) / 1 "HD Barlow";
+  letter-spacing: 0;
+}
+.stadium .hd-lot p {
+  font-weight: 500;
+  color: #dbedc7;
+  margin: 5px 0;
+}
+.stadium .hd-lot b {
+  font: 800 24px "HD Barlow";
+}
+.hd-time,
+.stadium .bid-panel {
+  border: 1px solid color-mix(in srgb, var(--tone) 64%, transparent);
+  background:
+    radial-gradient(
+      ellipse at top left,
+      color-mix(in srgb, var(--tone) 26%, transparent),
+      transparent 80%
+    ),
+    #06160f8c;
+}
+.stadium .bid-panel {
+  min-width: 0;
+  padding: clamp(18px, 2.6vw, 48px) 10px;
+  gap: 18px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+}
+.stadium .bid-panel h1 {
+  font: 800 clamp(38px, 4.4vw, 92px) / 1 "HD Barlow";
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.stadium .bid-panel > b {
+  font: 800 clamp(21px, 1.5vw, 32px) / 1 "HD Barlow";
+  text-transform: uppercase;
+}
+.hd-clock {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(94px, 9vw, 165px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(var(--lime) var(--progress), #ffffff30 0);
+  box-shadow: 0 0 32px color-mix(in srgb, var(--tone) 38%, transparent);
+  margin-bottom: 12px;
+}
+.hd-clock:before {
+  content: "";
+  inset: 5px;
+  border-radius: 50%;
+  position: absolute;
+  background: #0a1613;
+}
+.stadium .hd-clock > .ad-crest {
+  width: 87%;
+  height: 87%;
+  background: radial-gradient(
+    color-mix(in srgb, var(--tone) 38%, #131515),
+    #10171b
+  );
+}
+.hd-clock > svg {
+  position: relative;
+}
+.hd-clock > b {
+  border: 2px solid var(--lime);
+  border-radius: 30px;
+  background: #101a0a;
+  color: var(--lime);
+  position: absolute;
+  bottom: -12px;
+  padding: 2px 13px;
+  font: 800 24px "HD Barlow";
+}
+.hd-time {
+  border-radius: 18px;
+  padding: 14px 17px;
+  display: grid;
+  gap: 9px;
+  font-size: 13px;
+  color: #e2f4c8;
+}
+.hd-time progress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--lime);
+}
+.hd-sale {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--tone) 38%, #06140bd1),
+    #06160e99
+  );
+}
+.hd-sale > div {
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  gap: 10px;
+  border: 1px solid var(--tone);
+  box-shadow:
+    0 0 0 8px color-mix(in srgb, var(--tone) 22%, transparent),
+    0 15px 65px #0006;
+  border-radius: 28px;
+  padding: 24px min(32px, 4vw);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone) 32%, #17241d),
+    #101915
+  );
+  z-index: 1;
+  max-width: 92%;
+}
+.ad .hd-sale .ad-crest,
+.ad .hd-sale .ad-face {
+  height: 90px;
+  width: 90px;
+}
+.ad .hd-sale strong {
+  color: var(--lime);
+  font: 800 clamp(50px, 4.5vw, 82px) / 1 "HD Barlow";
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+}
+.ad .hd-sale h2 {
+  font: 800 32px "HD Barlow";
+}
+.ad[data-motion="on"] .hd-sale i {
+  position: absolute;
+  top: -15px;
+  width: 9px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--tone);
+  animation: hd-confetti 1.9s linear infinite;
+}
+.ad .hd-sale i:nth-child(even) {
+  background: var(--second);
+}
+@keyframes hd-confetti {
+  to {
+    top: 110%;
+    transform: rotate(640deg) translateX(30px);
+  }
+}
+@media (max-width: 1350px) {
+  .stadium .duel .hd-lot {
+    grid-template-columns: 1fr;
+    text-align: center;
+    gap: 8px;
+    justify-items: center;
+  }
+  .stadium .duel .hd-lot .ad-face {
+    width: 150px;
+    min-height: 0;
+    height: 175px;
+  }
+  .hd-lot .ad-wrap {
+    justify-content: center;
+  }
+}
+@media (max-width: 670px) {
+  .stadium .duel {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .stadium .duel .hd-lot {
+    grid-template-columns: 2fr 3fr;
+    text-align: left;
+  }
+  .stadium .duel .hd-lot .ad-face {
+    width: 100%;
+    height: 165px;
+  }
+  .stadium .duel .hd-lot h1 {
+    font-size: 25px;
+  }
+  .stadium .hd-lot p {
+    font-size: 12px;
+  }
+  .stadium .pitch-center {
+    gap: 14px;
+  }
+  .hd-counts > span {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .hd-next-strip,
+  .hd-edit-queue {
+    justify-self: center;
+  }
+  .hd-preflight {
+    justify-items: center;
+  }
+  .ad .hd-squad-stats {
+    gap: 4px;
+  }
+  .hd-opening-tabs button {
+    line-height: 1.2;
+  }
+}
+
+.hd-xi-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.ad .hd-xi-board > section {
+  min-width: 0;
+  padding: 20px;
+}
+.ad .hd-xi-board h3,
+.ad .hd-xi-board h4 {
+  font: 800 23px "HD Barlow";
+  text-transform: uppercase;
+}
+.ad .hd-xi-board h4 {
+  font-size: 16px;
+  color: var(--dim);
+  margin: 20px 0 10px;
+}
+.ad .hd-xi-board .ad-row {
+  margin: 7px 0;
+  padding: 8px;
+  cursor: grab;
+}
+.ad .hd-slot button {
+  min-width: 37px;
+  min-height: 38px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: var(--light);
+  font-size: 12px;
+}
+.ad .hd-slot.vacant {
+  border: 1px dashed var(--edge);
+  background: transparent;
+  cursor: default;
+}
+.ad .hd-slot.vacant button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+}
+.ad .hd-slot button:hover,
+.ad .hd-slot button[aria-pressed="true"] {
+  color: var(--lime);
+  background: var(--soft);
+}
+.ad .hd-slot .hd-rank {
+  background: color-mix(in srgb, var(--tone) 63%, var(--surface));
+  color: var(--title);
+}
+.ad .hd-slot.vacant .hd-rank {
+  background: var(--soft);
+}
+.ad .hd-save-line {
+  position: sticky;
+  bottom: 10px;
+  z-index: 3;
+  background: var(--surface);
+  box-shadow: var(--drop);
+}
+.ad .hd-player-card,
+.ad .hd-deal-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 65px;
+}
+.ad .hd-catalogue-grid .hd-player-card {
+  contain-intrinsic-size: auto 126px;
+}
+@media (max-width: 950px) {
+  .hd-xi-board {
+    grid-template-columns: 1fr;
+  }
+  .ad .hd-slot {
+    gap: 4px;
+  }
+  .ad .hd-slot button {
+    min-width: 31px;
+  }
+  .ad .hd-save-line {
+    position: static;
+  }
+  .ad .hd-xi-board > section {
+    padding: 11px;
+  }
+}

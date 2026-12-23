@@ -1,26 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Download, Search } from "lucide-react";
 import type { Player } from "@/types/auction";
-import { money, roles, roleList, signed } from "./model";
+import { isIPL,currency } from "@/data/ipl";
+import { useDesk, leagueMoney, roles, roleList, signed } from "./model";
 import { Photo } from "./ui";
 
-const flags: Record<string, string> = {
-  Pakistan: "🇵🇰",
-  Australia: "🇦🇺",
-  England: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
-  "United States": "🇺🇸",
-  "West Indies": "🌴",
-  "Sri Lanka": "🇱🇰",
-  Netherlands: "🇳🇱",
-  "New Zealand": "🇳🇿",
-  Zimbabwe: "🇿🇼",
-  "South Africa": "🇿🇦",
-  Nepal: "🇳🇵",
-  Afghanistan: "🇦🇫",
-  Scotland: "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
-  "United Arab Emirates": "🇦🇪",
-  Bangladesh: "🇧🇩",
-};
+import { playerColors } from "@/components/PlayerIdentity";
+
 export async function exportRows(rows: object[], sheet: string) {
   const x = await import("xlsx");
   const wb = x.utils.book_new();
@@ -38,6 +24,10 @@ export function PlayerGrid({
   history?: boolean;
   action?: (p: Player) => ReactNode;
 }) {
+  const {room:{settings}}=useDesk();
+  const money=leagueMoney(settings);
+  const local=isIPL(settings)?"Indian":"Pakistani";
+  const [limit, more] = useState(36);
   const [query, search] = useState(""),
     [sort, order] = useState("Name (A–Z)"),
     [filters, select] = useState(["", "", ""]),
@@ -59,8 +49,8 @@ export function PlayerGrid({
     },
     {
       label: "Players",
-      options: ["", "Pakistani", "Overseas"],
-      read: (p: Player) => (p.isOverseas ? "Overseas" : "Pakistani"),
+      options: ["", local, "Overseas"],
+      read: (p: Player) => (p.isOverseas ? "Overseas" : local),
     },
   ];
   const statuses = ["", "Available", "Signed", ...(mine ? ["Yours"] : [])];
@@ -129,7 +119,7 @@ export function PlayerGrid({
                 Name: p.name,
                 Role: p.primaryRole,
                 Country: p.nationality,
-                [history ? "Last price (PKR)" : "Base price (PKR)"]:
+                [(history ? "Last price" : "Base price")+" ("+currency(settings)+")"]:
                   p.basePrice,
                 Uncapped: p.isUncapped ? "Yes" : "No",
                 "Batting hand": p.battingStyle,
@@ -206,8 +196,8 @@ export function PlayerGrid({
       )}
       {!visible.length && <p className="ad-empty">No matching players.</p>}
       <div className="hd-catalogue-grid">
-        {visible.map((p) => (
-          <article key={p.id} data-role={p.primaryRole}>
+        {visible.slice(0,limit).map((p) => (
+          <article key={p.id} className="hd-sweep hd-player-card" style={playerColors(p)}>
             <Photo p={p} />
             <div>
               <strong>{p.name}</strong>
@@ -218,7 +208,7 @@ export function PlayerGrid({
                 {p.isOverseas && <em>✈ Overseas</em>}
                 {p.isUncapped && <em className="uncapped">🌟 Uncapped</em>}
                 <span>
-                  {flags[p.nationality]} {p.nationality}
+                  {p.nationality}
                 </span>
                 {!history && p.status !== "upcoming" && (
                   <em>{signed(p) ? "🔒 Signed" : p.status}</em>
@@ -236,6 +226,7 @@ export function PlayerGrid({
           </article>
         ))}
       </div>
+      {visible.length>limit && <button className="ad-btn" onClick={()=>more(n=>n+36)}>Show more players · {visible.length-limit} remaining</button>}
     </>
   );
 }

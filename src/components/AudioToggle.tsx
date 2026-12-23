@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { soundEngine } from "@/lib/audio";
 import { useAuction } from "@/context/AuctionContext";
 import { Volume2, VolumeX, Mic, MicOff } from "lucide-react";
@@ -8,20 +8,27 @@ import { Volume2, VolumeX, Mic, MicOff } from "lucide-react";
 export const AudioToggle: React.FC = () => {
   const { themeMode } = useAuction();
   const isDark = themeMode === "broadcast_dark";
-  const [soundOn, setSoundOn] = useState<boolean>(soundEngine.isEnabled());
-  const [voiceOn, setVoiceOn] = useState<boolean>(soundEngine.isVoiceEnabled());
+  const soundOn = useSyncExternalStore(soundEngine.subscribe, () => soundEngine.isEnabled(), () => true);
+  const voiceOn = useSyncExternalStore(soundEngine.subscribe, () => soundEngine.isVoiceEnabled(), () => true);
+  useEffect(() => {
+    const unlock = () => soundEngine.unlock();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
 
   const toggleSound = () => {
     const next = !soundOn;
     soundEngine.setEnabled(next);
-    setSoundOn(next);
     if (next) soundEngine.playBidSound();
   };
 
   const toggleVoice = () => {
     const next = !voiceOn;
     soundEngine.setVoiceEnabled(next);
-    setVoiceOn(next);
     if (next) soundEngine.speakAnnouncement("Voice announcer active");
   };
 

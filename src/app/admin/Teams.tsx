@@ -1,3 +1,5 @@
+import { currency, leagueLogo, isIPL } from "@/data/ipl";
+import { leagueTeams, leagueMoney } from "./model";
 import { useState, type ReactNode } from "react";
 import { ArrowRightLeft, CalendarDays, Check, ChevronDown, Copy, Eye, FileSignature, Gavel, LayoutGrid, Link2, LockKeyhole, PencilLine, Plus, Settings2, Shield, Sparkles, Trash2, Users } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
@@ -14,18 +16,19 @@ function Guide(){
   const {settings:s,franchises:f,players:p}=room;
   const [expanded,expand]=useState(true);
   const l=limits(s);
+  const money=leagueMoney(s);
   const count=p.filter(signed).length;
   const steps:[string,string,ReactNode,boolean?,boolean?][]=[
-    ["Teams taking part",f.length===8?"All 8 HBL PSL teams take part":f.length+" teams take part",<button disabled={locked} onClick={()=>show("teams")}><Shield/>Choose teams</button>],
+    ["Teams taking part",f.length+" teams take part",<button disabled={locked} onClick={()=>show("teams")}><Shield/>Choose teams</button>],
     ["Budget",money(s.totalPursePerTeam)+" for each team · "+money(l.bonus)+" more with a purse-paid direct signing",<button disabled={locked} onClick={()=>show("budget")}><PencilLine/>Change</button>],
-    ["Base prices and bid increases",l.tiers.length+" base prices, "+money(l.tiers[0].price)+" to "+money(l.tiers[l.tiers.length-1].price),<button onClick={()=>changeTab("Rules")}><PencilLine/>Change</button>],
+    ["Base prices and bid increases",l.tiers.length+" base prices, "+money(l.tiers[0].price)+" to "+money(l.tiers[l.tiers.length-1].price),<button onClick={()=>{changeTab("Rules");requestAnimationFrame(()=>document.getElementById("bid-settings")?.scrollIntoView({block:"center"}))}}><PencilLine/>Change</button>],
     ["Squad rules",s.minSquadSize+"–"+s.maxSquadSize+" players · "+l.min+"–"+l.max+" overseas · at least "+s.minUncappedU23Squad+" uncapped",<button disabled={locked} onClick={()=>show("squad")}><PencilLine/>Change</button>],
     ["Players",p.length?p.length+" players · "+p.filter(v=>v.photoUrl).length+" with photos":"No players yet. A catalogue brings in a whole league at once, with photos.",p.length?
       <><button disabled={locked} onClick={()=>show("photos")}>Upload photos</button><button onClick={()=>changeTab("Players")}><Users/>See the players</button></>:
       <><button className="ad-btn ad-go" disabled={locked} onClick={()=>show("catalogue")}>Add from a player catalogue</button><button className="ad-btn" disabled={locked} onClick={()=>show("import")}>Import Excel or CSV</button></>,!!p.length],
     ["Pre-auction signings",(count?count+" signed":"None signed yet")+" · up to "+l.total+" per team · "+(s.signingsLocked?"locked for owners":"owners can add theirs"),<><button onClick={()=>changeTab("Pre-auction signings")}>View signings</button><button disabled={locked} onClick={()=>show("lock")}><LockKeyhole/>{s.signingsLocked?"Unlock":"Lock for owners"}</button></>],
     ["Viewers","People who watch the auction live without bidding.",<button className="ad-btn" onClick={()=>activate("viewer")}><Eye/>Invite a viewer</button>,false,true],
-    ["Start time",stamp(s.scheduledStartTime),<button onClick={()=>show("edit")}><PencilLine/>Change</button>,!!s.scheduledStartTime,true],
+    ["Start time",stamp(s.scheduledStartTime),<button onClick={()=>show("edit")}><PencilLine/>Change</button>,!!s.scheduledStartTime],
   ];
   const required=steps.filter(r=>!r[4]);
   const done=required.filter(r=>r[3]!==false).length;
@@ -56,11 +59,11 @@ export function AuctionDesk({tab}:{tab:Tab}){
   const counts=[franchises.length,players.length,players.filter(signed).length,tradeOffers.length,"4/4",players.filter(p=>p.soldToFranchiseId).length];
   return <>
     <div className="ad-eyebrow">AUCTION</div>
-    <section className="ad-banner ad-line ad-green">
-      <img className="ad-psl" src="/hammerdown/psl.png" alt="HBL PSL"/>
-      <div className="ad-grow"><small>HBL PSL 2027 · SEASON 12</small>
+    <section className={"ad-banner ad-line ad-green"+(isIPL(s)?" hd-ipl":"")}>
+      <img className="ad-psl" src={leagueLogo(s)} alt={s.season}/>
+      <div className="ad-grow"><small>{s.season}</small>
         <h1>{s.name}</h1><button onClick={()=>show("edit")}><CalendarDays/>{stamp(s.scheduledStartTime)}</button>
-        <div className="ad-wrap"><Badge>{active?auctionStatus:"Draft"}</Badge>{s.createdAt && <span>Created {stamp(s.createdAt).split(",")[1]}</span>}<Badge>PKR</Badge></div>
+        <div className="ad-wrap"><Badge>{active?auctionStatus:"Draft"}</Badge>{s.createdAt && <span>Created {stamp(s.createdAt).split(",")[1]}</span>}<Badge>{currency(s)}</Badge></div>
       </div>
       <div className="ad-ops">
         <button className="ad-btn ad-go" onClick={()=>activate("room")}><Gavel/> Open room</button>
@@ -79,6 +82,7 @@ export function AuctionDesk({tab}:{tab:Tab}){
 }
 function Teams(){
   const {room,locked,active,show,activate,invites}=useDesk();
+  const teams=leagueTeams(room.settings);
   const selected=room.franchises;
   const claimed=selected.filter(f=>f.isClaimed).length;
   const issued=selected.filter(f=>active && !f.isClaimed && invites[f.id]).length;
@@ -117,15 +121,17 @@ export function TeamDialogs({popup}:{popup:Popup}){
   const [copied,setCopied]=useState(false);
   const {kind,team}=popup;
   if(kind==="teams"){
+    const teams=leagueTeams(room.settings);
     const included=teams.filter(t=>taking.includes(t.id));
     const absent=teams.filter(t=>!taking.includes(t.id));
     return <ModalBox title="Choose teams">
-      <div className="ad-line ad-inset"><strong className="ad-figure">{included.length}</strong> of 8 teams take part <Stack items={included}/></div>
+      <div className="ad-line ad-inset"><strong className="ad-figure">{included.length}</strong> of {teams.length} teams selected <Stack items={included}/></div>
       <div className="ad-choices">{teams.map(t=>{
         const yes=taking.includes(t.id);
+        const signings=room.players.filter(p=>p.soldToFranchiseId===t.id).length;
         const bound=room.franchises.find(f=>f.id===t.id)?.isClaimed || room.players.some(p=>p.soldToFranchiseId===t.id) || (active && !!invites[t.id]);
         return <button key={t.id} disabled={bound} style={colors(t)} aria-pressed={yes} onClick={()=>choose(yes?taking.filter(id=>id!==t.id):[...taking,t.id])}>
-          <Crest team={t}/><strong>{teamName(t)}</strong><small>{bound?"Assigned":yes?"Taking part":"Sitting out"}</small>{yes&&<Check/>}
+          <Crest team={t}/><strong>{teamName(t)}</strong><small>{signings?signings+" signed players":bound?"Assigned":yes?"Participating":"Excluded"}</small>{yes&&<Check/>}
         </button>;
       })}</div>
       {!!absent.length && <p className="ad-inset">{absent.map(teamName).join(", ")} {absent.length===1?"sits":"sit"} out</p>}

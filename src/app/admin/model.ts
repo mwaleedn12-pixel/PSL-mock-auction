@@ -1,13 +1,12 @@
+import { isIPL, iplTeams, iplPlayers, iplTiers, iplHistory } from "@/data/ipl";
 import { createContext, useContext, type CSSProperties } from "react";
 import type { AuctionSetup } from "@/context/AuctionContext";
 import type { AuctionSettings, Franchise, Player } from "@/types/auction";
-import { INITIAL_FRANCHISES } from "@/data/initialFranchises";
+import { INITIAL_FRANCHISES, palette } from "@/data/initialFranchises";
 
-export const palette: Record<string, [string,string]> = {
-  iu: ["#ff665e","#ffb834"], kk: ["#60a9ff","#e9ba42"], lq: ["#c6ed42","#131a21"], ms: ["#46dc9a","#2566ad"],
-  pz: ["#ffcf25","#124064"], qg: ["#b998ff","#dbbf63"], hhk: ["#e9bd66","#191717"], raw: ["#a5ff24","#ff5100"],
-};
+export { palette };
 export const teams = Object.keys(palette).map(id => INITIAL_FRANCHISES.find(f => f.id === id)!);
+export const leagueTeams = (s:AuctionSettings)=>isIPL(s)?iplTeams:teams;
 export const teamName = (team: Franchise) => team.id === "hhk" ? "Hyderabad Kingsmen" : team.name;
 export const code = (team: Franchise) => team.id === "hhk" ? "HK" : team.id === "raw" ? "RP" : team.shortName;
 export const tint = (color: string, second = color) => ({ "--tone": color, "--second": second } as CSSProperties);
@@ -17,6 +16,7 @@ export const prices = [
   {price: 22000000, increment: 1000000}, {price: 42000000, increment: 1500000},
 ];
 export const money = (amount: number) => amount >= 1e7 ? "PKR " + amount/1e7 + " Cr" : "PKR " + amount/1e5 + " L";
+export const leagueMoney = (s:AuctionSettings) => isIPL(s) ? (n:number)=>money(n).replace("PKR","INR") : money;
 export const stamp = (iso?: string | number) => iso ? new Date(iso).toLocaleString("en-GB", {
   timeZone:"Asia/Karachi",weekday:"short", day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"
 }) : "Start time not set";
@@ -34,11 +34,20 @@ export const limits = (s: AuctionSettings) => ({
   min:s.minOverseasSquad ?? 5, max:s.maxOverseasSquad ?? 7, tiers:s.basePrices || prices,
 });
 
-export function newDraft(source: AuctionSettings, name: string, scheduledStartTime: string): AuctionSetup {
+export function newDraft(source: AuctionSettings, name: string, scheduledStartTime: string, ipl=false): AuctionSetup {
   const id = crypto.randomUUID();
+  if (ipl) return {
+    settings:{...source,id,name,createdAt:Date.now(),deleted:false,roomCode:"IPL-"+id.slice(0,8).toUpperCase(),
+      season:"TATA IPL 2027",currency:"INR",openedAt:undefined,rulePreset:"IPL2027",scheduledStartTime,openingQueue:[],customQueue:[],lastSeason:iplHistory,
+      totalPursePerTeam:125e7,maxQualifyingPurse:125e7,directSigningBonus:0,basePrices:iplTiers,
+      minSquadSize:18,maxSquadSize:25,minOverseasSquad:0,maxOverseasSquad:8,minUncappedU23Squad:0,
+      allowRetentions:true,maxRetentions:6,maxSignings:6,maxDirectForeignSignings:0,maxAdditionalSignings:0,
+      signingsLocked:false,allowTradesBeforeAuction:true,botBiddingEnabled:false,enableRTM:false},
+    franchises:iplTeams.map(f=>({...f})),players:iplPlayers.map(p=>({...p})),tradeOffers:[],
+  };
   return {
-    settings: { ...source, lastSeason:undefined, deleted:false, openingQueue:[], id, name, createdAt:Date.now(), roomCode:"PSL-"+id.slice(0,8).toUpperCase(),
-      season:"HBL PSL 2027", scheduledStartTime, totalPursePerTeam:45e7, maxQualifyingPurse:50.5e7,
+    settings: { ...source, lastSeason:undefined, deleted:false, openingQueue:[], customQueue:[], id, name, createdAt:Date.now(), roomCode:"PSL-"+id.slice(0,8).toUpperCase(),
+      season:"HBL PSL 2027",currency:"PKR",openedAt:undefined, rulePreset:"PSL12", enableRTM:true, scheduledStartTime, totalPursePerTeam:45e7, maxQualifyingPurse:50.5e7,
       basePrices:prices, directSigningBonus:5.5e7, minSquadSize:16, maxSquadSize:20, minOverseasSquad:5,
       maxOverseasSquad:7, minUncappedU23Squad:2, maxRetentions:7, allowRetentions:true, maxDirectForeignSignings:3,
       maxAdditionalSignings:2, maxSignings:7, allowTradesBeforeAuction:true, signingsLocked:false, botBiddingEnabled:false },

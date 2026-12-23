@@ -1,5 +1,6 @@
 "use client";
 
+import { CountryFlag, playerColors } from "@/components/PlayerIdentity";
 import React, { useState, useRef } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { Player, PlayerCategory, PlayerRole } from "@/types/auction";
@@ -365,12 +366,13 @@ export default function PlayerCentrePage() {
                 <div
                   key={player.id}
                   onClick={() => setSelectedPlayer(player)}
-                  className="bg-slate-900/80 border border-slate-800 hover:border-emerald-500/60 hover:shadow-lg hover:shadow-emerald-500/10 rounded-2xl overflow-hidden shadow-md transition-all hover:scale-[1.02] cursor-pointer group flex flex-col justify-between"
+                  style={playerColors(player)}
+                  className="legacy-player hd-sweep bg-slate-900/80 border border-slate-800 hover:border-emerald-500/60 hover:shadow-lg hover:shadow-emerald-500/10 rounded-2xl overflow-hidden shadow-md transition-all hover:scale-[1.02] cursor-pointer group flex flex-col justify-between"
                   title={`Click to view ${player.name}'s verified career profile & authentic stats`}
                 >
                   <div>
-                    <div className="relative h-44 w-full bg-slate-950 overflow-hidden">
-                      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#202b22] to-[#0b100d] text-4xl font-black text-[#c7f36b]/70" aria-hidden="true">
+                    <div className="relative h-44 w-full overflow-hidden">
+                      <div className="absolute inset-0 flex items-center justify-center text-4xl font-black text-white/80" aria-hidden="true">
                         {player.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
                       </div>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -425,7 +427,7 @@ export default function PlayerCentrePage() {
 
                     <div className="p-3 space-y-2">
                       <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span>{player.nationality} {player.isOverseas && "✈"}</span>
+                        <span><CountryFlag player={player} /> {player.nationality} {player.isOverseas && "✈"}</span>
                         <span>Age: {player.age}</span>
                       </div>
 

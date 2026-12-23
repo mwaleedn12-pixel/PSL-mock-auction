@@ -8,8 +8,15 @@ class SoundEngine {
   private isSpeaking = false;
   private lastPhrases = new Map<string, string>();
 
-  constructor() {
-    // Lazy initialized on first user interaction to comply with browser autoplay policies
+  private listeners = new Set<() => void>();
+  public subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  public unlock() {
+    if (this.enabled) {
+      try { this.initCtx(); } catch { /* Sound is optional. */ }
+    }
   }
 
   private initCtx() {
@@ -21,12 +28,13 @@ class SoundEngine {
       }
     }
     if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
   }
 
   public setEnabled(val: boolean) {
     this.enabled = val;
+    this.listeners.forEach(fn => fn());
   }
 
   public isEnabled(): boolean {
@@ -35,6 +43,7 @@ class SoundEngine {
 
   public setVoiceEnabled(val: boolean) {
     this.voiceEnabled = val;
+    this.listeners.forEach(fn => fn());
     if (!val) {
       this.speechQueue = [];
       this.isSpeaking = false;
@@ -179,9 +188,19 @@ class SoundEngine {
   }
 
   // Short original victory motifs, with a distinct melody for every franchise.
-  public playFranchiseAnthem(franchiseId?: string) {
+  public playFranchiseAnthem(franchiseId?: string, seconds = 5) {
     if (!this.enabled) return;
     const motifs: Record<string, number[]> = {
+      csk: [523, 659, 784, 988, 1047],
+      dc: [587, 784, 698, 880, 1175],
+      gt: [494, 740, 988, 831, 740],
+      kkr: [440, 659, 880, 1047, 988],
+      lsg: [659, 831, 988, 1175, 988],
+      mi: [523, 784, 659, 784, 1047],
+      pbks: [587, 880, 698, 1047, 1175],
+      rr: [494, 622, 831, 740, 988],
+      rcb: [392, 587, 784, 880, 1175],
+      srh: [440, 554, 659, 988, 880],
       iu: [659.25, 783.99, 987.77, 783.99, 1174.66],
       kk: [523.25, 659.25, 783.99, 1046.5, 783.99],
       lq: [587.33, 739.99, 880, 1108.73, 880],
@@ -194,10 +213,22 @@ class SoundEngine {
     try {
       this.initCtx();
       if (!this.ctx) return;
-      const notes = motifs[franchiseId || ""] || [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      const theme = motifs[franchiseId || ""] || [392,523.25,659.25,587.33,783.99];
+      const notes = [...theme, ...theme.slice().reverse(), ...theme.map(n=>n*1.5), ...theme].slice(0,Math.max(5,Math.floor((seconds-.4)/.24)));
       const start = this.ctx.currentTime + 0.08;
       notes.forEach((frequency, index) => {
         const at = start + index * 0.24;
+        if (index % 2 === 0) {
+          const drum = this.ctx!.createOscillator();
+          const hit = this.ctx!.createGain();
+          drum.frequency.setValueAtTime(155, at);
+          drum.frequency.exponentialRampToValueAtTime(53, at + 0.11);
+          hit.gain.setValueAtTime(0.14, at);
+          hit.gain.exponentialRampToValueAtTime(0.001, at + 0.19);
+          drum.connect(hit).connect(this.ctx!.destination);
+          drum.start(at);
+          drum.stop(at + 0.2);
+        }
         const tone = this.ctx!.createOscillator();
         const overtone = this.ctx!.createOscillator();
         const gain = this.ctx!.createGain();

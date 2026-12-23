@@ -12,6 +12,20 @@ export const isSupabaseConfigured = (): boolean => {
   );
 };
 
+// Keep OTP recovery separate from the auction session. Verifying a code must
+// not sign the rest of the browser into the auction before the reset is done.
+export function createRecoveryClient() {
+  if (!isSupabaseConfigured()) return null;
+  return createClient(supabaseUrl!, supabaseAnonKey!, {
+    auth: {
+      storageKey: "hammerdown-recovery",
+      persistSession: false,
+      detectSessionInUrl: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
 let supabaseInstance: SupabaseClient | null = null;
 
 export const getSupabase = (): SupabaseClient | null => {

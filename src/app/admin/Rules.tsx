@@ -1,3 +1,4 @@
+import {leagueMoney} from "./model";
 import {useAuction} from "@/context/AuctionContext";
 import { useState, type ReactNode } from "react";
 import { FileSignature, PencilLine, Plus, Tags, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
@@ -6,6 +7,7 @@ import { Actions, Amount, Badge, ModalBox, PanelTitle, Stack, Stepper } from "./
 import type { AuctionSettings } from "@/types/auction";
 
 function Formation({s}:{s:AuctionSettings}){
+  const money=leagueMoney(s);
   const {room:{players:p,franchises}}=useDesk();
   const l=limits(s);
   const checks:[string,number,number][]=[
@@ -22,7 +24,7 @@ function Rule({title,tone,value,children,kind}:{title:string;tone:string;value:s
   const {show,locked}=useDesk();
   const {role}=useAuction();
   const Icon={budget:Wallet,squad:Users,limits:FileSignature,tier:Tags}[kind];
-  return <section className="ad-rule" style={tint(tone)}>
+  return <section className="ad-rule hd-sweep" style={tint(tone)}>
     <span className="ad-rule-icon"><Icon/></span>
     <div className="ad-grow"><small>{title}</small><h3>{value}</h3>{children}</div>
     {role==="admin"&&<button className="ad-btn" disabled={locked} onClick={()=>show(kind)}>{kind==="tier"?<><Plus/>Add base price</>:<><PencilLine/>Edit</>}</button>}
@@ -31,6 +33,7 @@ function Rule({title,tone,value,children,kind}:{title:string;tone:string;value:s
 export function Rules(){
   const {role}=useAuction();
   const {room:{settings:s,franchises,players},show,changeTab,locked}=useDesk();
+  const money=leagueMoney(s);
   const l=limits(s);
   const count=players.filter(signed).length;
   return <>
@@ -49,7 +52,7 @@ export function Rules(){
       <p>{l.direct-l.extra} purse-paid · {l.extra} additional direct signings</p>
       <p><Stack items={franchises}/>{count?count+" signed":"No players signed yet"}<button onClick={()=>changeTab("Pre-auction signings")}>Open pre-auction signings →</button></p>
     </Rule>
-    <div className="ad-prices">
+    <div className="ad-prices" id="bid-settings">
       <Rule title="Base prices" tone="#83d5ff" value={l.tiers.length+" base prices"} kind="tier">
         <p>{money(l.tiers[0].price)} to {money(l.tiers[l.tiers.length-1].price)}</p>
       </Rule>
@@ -65,6 +68,7 @@ export function Rules(){
 
 export function RulesDialog({popup:{kind,price:original}}:{popup:Popup}){
   const {room:{settings:s,players,franchises},save,notice}=useDesk();
+  const money=leagueMoney(s);
   const base=limits(s);
   const [form,setForm]=useState(s);
   const change=(values:Partial<AuctionSettings>)=>setForm({...form,...values});

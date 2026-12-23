@@ -59,12 +59,12 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
   return (
     <main className="hd-layout">
       <section className="hd-story" aria-label="Hammerdown cricket auctions">
-        <p className="hd-tagline">Bid. Build. <span>Rule.</span></p>
-        <p className="hd-sports">THE SPORTS AUCTION ARENA</p>
+        <p className="hd-tagline">Build your <span>XI</span></p>
+        <p className="hd-sports">HAMMERDOWN CRICKET AUCTIONS</p>
         <div className="hd-story-art"><HammerdownArtwork /></div>
         <div className="hd-chapter">
           <span>01 <small>/ THE BEGINNING</small></span>
-          <span>Every great team starts with a pick.
+          <span>One squad. Eleven places. Your call.
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
               <circle cx="9" cy="9" r="7" stroke="currentColor" fill="none" />
               <path d="M4 4Q12 6 13 14M6 3Q14 6 14 13" stroke="currentColor" fill="none" />
@@ -75,12 +75,12 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
 
       <section className="hd-access" aria-labelledby="hd-title">
         <div key={mode} className="hd-card">
-          <div className="hd-pass"><span><Zap size={23} strokeWidth={1.6} /></span>YOUR ALL-ACCESS PASS</div>
-          <span className="hd-kicker">{signup ? "NEW HERE?" : login ? "LET’S GET YOU IN" : "ACCOUNT RECOVERY"}</span>
-          <h1 id="hd-title">{props.invitedTeam ? "Own "+props.invitedTeam : signup ? "Sign up" : login ? "Welcome back" : "Reset password"}<span>.</span></h1>
-          <p className="hd-description">{props.invitedTeam?"Use your private invitation to join the auction.":signup ? "Run your own auctions, or own and watch teams when a league invites you."
-            : login ? "Your pavilion is waiting. Sign in to continue."
-            : "Enter your email address and we’ll send you a reset link."}</p>
+          <div className="hd-pass"><span><Zap size={23} strokeWidth={1.6} /></span>HAMMERDOWN ACCOUNT</div>
+          <span className="hd-kicker">{signup ? "NEW HERE?" : login ? "ACCOUNT ACCESS" : "ACCOUNT RECOVERY"}</span>
+          <h1 id="hd-title">{props.invitedTeam && mode !== "forgot" ? "Own "+props.invitedTeam : signup ? "Sign up" : login ? "Welcome back" : "Reset password"}<span>.</span></h1>
+          <p className="hd-description">{props.invitedTeam && mode !== "forgot" ? "Use your private invitation to join the auction.":signup ? "Create a league, join a team by invitation or follow live bids."
+            : login ? "Sign in to manage your squad or host an auction."
+            : "Enter your email address and we’ll send you a one-time code."}</p>
           {error && <div role="alert" className="hd-message"><AlertCircle size={16} />{error}</div>}
           {success && <div role="status" className="hd-message"><CheckCircle size={16} />{success}</div>}
           <form onSubmit={onSubmit}>
@@ -99,7 +99,7 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
             {login && <div className="hd-forgot"><button type="button" onClick={() => setMode("forgot")} disabled={loading}>Forgot password?</button></div>}
             {offline && <p className="hd-description">Email accounts are unavailable in offline mode.</p>}
             <button className="hd-cta" type="submit" disabled={loading}>
-              {loading ? "Please wait…" : props.invitedTeam && signup ? "Join team" : signup ? "Sign up" : login ? "Enter the pavilion" : "Send reset link"} <ArrowRight size={20} />
+              {loading ? "Please wait…" : props.invitedTeam && signup ? "Join team" : signup ? "Sign up" : login ? "Sign in to Hammerdown" : "Send reset code"} <ArrowRight size={20} />
             </button>
           </form>
           {signup && <div className="hd-agree">By signing up you agree to the <InfoLink type="Terms">Terms of use</InfoLink> and the <InfoLink type="Privacy">Privacy policy</InfoLink>. Hammerdown is free.</div>}

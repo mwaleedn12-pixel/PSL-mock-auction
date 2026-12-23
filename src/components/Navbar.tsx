@@ -84,7 +84,7 @@ export const Navbar: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14 gap-3">
             {/* Brand Logo */}
-            <Link href="/auction" className="flex items-center gap-2.5 group shrink-0">
+            <div className="flex items-center gap-2.5 shrink-0">
               <div className="w-9 h-9 rounded-xl overflow-hidden border border-emerald-500/30 shadow-sm group-hover:scale-105 transition-transform bg-emerald-950 flex items-center justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -103,7 +103,7 @@ export const Navbar: React.FC = () => {
                   <span className="text-emerald-500 font-extrabold">Auction</span>
                 </span>
               </div>
-            </Link>
+            </div>
 
             {/* Navigation Links - role filtered */}
             <nav className="hidden md:flex items-center gap-0.5">

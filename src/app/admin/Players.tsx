@@ -11,8 +11,11 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { playerColors } from "@/components/PlayerIdentity";
 import { PlayerGrid } from "./PlayerGrid";
 import { HistoryPanel, HistoryDialog } from "./History";
+import { iplPlayers, isIPL, currency } from "@/data/ipl";
+import {leagueMoney} from "./model";
 import { INITIAL_PLAYERS, FULL_CATALOGUE } from "@/data/initialPlayers";
 
 import type { Player, PlayerRole } from "@/types/auction";
@@ -27,7 +30,7 @@ import {
 } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Photo } from "./ui";
 
-const catalogue = [...FULL_CATALOGUE].sort((a, b) =>
+const pslCatalogue = [...FULL_CATALOGUE].sort((a, b) =>
   a.name.localeCompare(b.name),
 );
 
@@ -43,6 +46,8 @@ const styles = [
 ];
 const shots = "image/jpeg,image/png,image/webp";
 function CatalogueTitle() {
+  const ipl = isIPL(useDesk().room.settings);
+  const catalogue=ipl?iplPlayers:pslCatalogue;
   return (
     <span className="ad-line">
       <span className="ad-stack">
@@ -52,7 +57,7 @@ function CatalogueTitle() {
         <Badge>+{catalogue.length - 3}</Badge>
       </span>
       <span>
-        <strong>HBL PSL 12</strong>
+        <strong>{ipl?"TATA IPL 2027":"HBL PSL 12"}</strong>
         <small>
           {catalogue.length} players ·{" "}
           {catalogue.filter((p) => p.photoUrl).length} photos
@@ -61,7 +66,7 @@ function CatalogueTitle() {
     </span>
   );
 }
-function entry(p: Player) {
+function entry(p: Player, money: (n:number)=>string) {
   return (
     <>
       <Photo p={p} />
@@ -73,7 +78,7 @@ function entry(p: Player) {
         </small>
         {p.lastPSLTeam && (
           <small>
-            PSL 11 · {p.lastPSLTeam}{" "}
+            Previous · {p.lastPSLTeam}{" "}
             {p.lastPSLPrice ? money(p.lastPSLPrice) : ""}
           </small>
         )}
@@ -88,13 +93,16 @@ function Browser() {
     save,
     locked,
   } = useDesk();
+  const ipl = isIPL(settings);
+  const catalogue=ipl?iplPlayers:pslCatalogue;
   const existing = new Set(players.map(identity));
   const pool = catalogue.filter((p) => !existing.has(identity(p)));
   const [query, search] = useState("");
   const [role, filter] = useState<PlayerRole | "All">("All");
+  const [limit,more]=useState(36);
   const [marked, tick] = useState(
     () =>
-      new Set(pool.filter((p) => INITIAL_PLAYERS.includes(p)).map((p) => p.id)),
+      new Set(pool.filter((p) => ipl || INITIAL_PLAYERS.includes(p)).map((p) => p.id)),
   );
   const filtered = pool.filter(
     (p) =>
@@ -147,13 +155,13 @@ function Browser() {
             tick(
               new Set(
                 pool
-                  .filter((p) => INITIAL_PLAYERS.includes(p))
+                  .filter((p) => ipl || INITIAL_PLAYERS.includes(p))
                   .map((p) => p.id),
               ),
             )
           }
         >
-          PSL 12 · 309
+          {ipl?"IPL · "+iplPlayers.length:"PSL 12 · 309"}
         </button>
         <button className="ad-btn" onClick={() => select(filtered, true)}>
           ✓ Tick all
@@ -192,16 +200,17 @@ function Browser() {
               : "No matching players."}
           </p>
         )}
-        {filtered.map((p) => (
-          <label className="ad-line ad-row" key={p.id}>
+        {filtered.slice(0,limit).map((p) => (
+          <label className="ad-line ad-row hd-sweep hd-player-card" style={playerColors(p)} key={p.id}>
             <input
               type="checkbox"
               checked={marked.has(p.id)}
               onChange={(e) => select([p], e.target.checked)}
             />
-            {entry(p)}
+            {entry(p,leagueMoney(settings))}
           </label>
         ))}
+        {filtered.length>limit && <button className="ad-btn" onClick={()=>more(n=>n+36)}>Show more · {filtered.length-limit} left</button>}
       </div>
       <Actions
         label={"Import " + marked.size + " players"}
@@ -327,6 +336,7 @@ function PlayerForm({ player }: { player?: Player }) {
     save,
     notice,
   } = useDesk();
+  const money=leagueMoney(settings);
   const [name, setName] = useState(player?.name || "");
   const [role, setRole] = useState<PlayerRole>(player?.primaryRole || "Batter");
   const [country, setCountry] = useState(player?.nationality || "");
@@ -356,7 +366,7 @@ function PlayerForm({ player }: { player?: Player }) {
       primaryRole: role,
       nationality: country.trim(),
       isUncapped: uncapped,
-      isOverseas: !/^pak(istan)?$/i.test(country.trim()),
+      isOverseas: !(isIPL(settings)?/^ind(ia)?$/i:/^pak(istan)?$/i).test(country.trim()),
       basePrice: price,
       currentPrice: price,
       battingStyle: hand,
@@ -411,7 +421,7 @@ function PlayerForm({ player }: { player?: Player }) {
         <label className="ad-field">
           Country
           <input value={country} onChange={(e) => setCountry(e.target.value)} />
-          <small>Pakistan is local. Any other country is overseas.</small>
+          <small>{isIPL(settings)?"India":"Pakistan"} is local. Any other country is overseas.</small>
         </label>
         <div className="ad-field">
           🌟 Uncapped player
@@ -526,6 +536,7 @@ function Import({ photos = false }: { photos?: boolean }) {
     save,
     notice,
   } = useDesk();
+  const money=leagueMoney(settings);
   const [rows, stage] = useState<Player[]>([]);
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
@@ -561,7 +572,7 @@ function Import({ photos = false }: { photos?: boolean }) {
       x.utils.book_append_sheet(
         book,
         x.utils.aoa_to_sheet([
-          ["Role", "Price (PKR)", "Bowling style"],
+          ["Role", "Price ("+currency(settings)+")", "Bowling style"],
           ...Array.from(
             { length: Math.max(tiers.length, styles.length) },
             (_, i) => [roleList[i], tiers[i]?.price, styles[i]],
@@ -618,7 +629,7 @@ function Import({ photos = false }: { photos?: boolean }) {
             nationality: p.nationality,
             category: p.category,
             primaryRole: p.role,
-            isOverseas: p.isOverseas,
+            isOverseas: isIPL(settings)?!/^ind(ia)?$/i.test(p.nationality):p.isOverseas,
             isUncapped: p.isUncapped,
             age: p.age,
             battingStyle: p.battingStyle,
@@ -690,7 +701,7 @@ function Import({ photos = false }: { photos?: boolean }) {
         <details className="ad-inset">
           <summary>Columns and accepted values</summary>
           <p>
-            Name, Role, Country, Base price (PKR), Uncapped (Yes/No), Batting
+            Name, Role, Country, Base price ({currency(settings)}), Uncapped (Yes/No), Batting
             hand, Bowling style
           </p>
           <p>{roleList.join(" · ")}</p>

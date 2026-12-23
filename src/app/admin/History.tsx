@@ -1,3 +1,5 @@
+import { currency, isIPL, iplHistory, iplPlayers } from "@/data/ipl";
+import { leagueTeams } from "./model";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -15,9 +17,10 @@ import { code, colors, teamName, teams, useDesk, type Popup } from "./model";
 import { Actions, ModalBox, Crest, Badge } from "./ui";
 import { PlayerGrid, exportRows } from "./PlayerGrid";
 type Rows = NonNullable<AuctionSettings["lastSeason"]>;
-const defaults: Rows = Object.entries(PSL_11_SQUADS).flatMap(([team, squad]) =>
+export const defaults: Rows = Object.entries(PSL_11_SQUADS).flatMap(([team, squad]) =>
   squad.map((p) => ({ team, name: p.name, price: p.pricePKR })),
 );
+export const historyRows = (settings:AuctionSettings):Rows=>settings.lastSeason ?? (isIPL(settings)?iplHistory:defaults);
 const clean = (n: string) => n.trim().replace(/\s+/g, " ").toLowerCase();
 export function linkHistory(players: Player[], rows: Rows) {
   const links = new Map<string, Rows[number]>();
@@ -34,7 +37,8 @@ export function linkHistory(players: Player[], rows: Rows) {
   return links;
 }
 export function applyHistory(players: Player[], settings: AuctionSettings) {
-  const links = linkHistory(players, settings.lastSeason ?? defaults);
+  const teams=leagueTeams(settings);
+  const links = linkHistory(players, historyRows(settings));
   return players.map((p) => {
     const row = links.get(p.id),
       t = teams.find((t) => t.id === row?.team);
@@ -55,6 +59,7 @@ function Picker({
   select: (id: string) => void;
   id?: string;
 }) {
+  const teams=leagueTeams(useDesk().room.settings);
   return (
     <div className="ad-picker">
       {teams.map((t) => {
@@ -81,13 +86,14 @@ export function HistoryPanel() {
     locked,
     save,
   } = useDesk();
-  const rows = settings.lastSeason ?? defaults;
+  const teams=leagueTeams(settings);
+  const rows=historyRows(settings);
   const count = rows.length - linkHistory(players, rows).size;
   return (
     <details className="ad-history hd-history" open>
       <summary className="ad-line">
         <Shield />
-        Last season’s squads{" "}
+        {isIPL(settings)?"IPL 2026 auction purchases":"Previous season squads"}{" "}
         <small>
           {rows.length} players · {new Set(rows.map((r) => r.team)).size} teams{" "}
           {count > 0 && <b> · {count} unmatched</b>}
@@ -107,10 +113,10 @@ export function HistoryPanel() {
           className="ad-btn"
           onClick={() =>
             exportRows(
-              defaults.map((r) => ({
+              (isIPL(settings)?iplHistory:defaults).map((r) => ({
                 Team: code(teams.find((t) => t.id === r.team)!),
                 Name: r.name,
-                "Price (PKR)": r.price,
+                ["Price ("+currency(settings)+")"]: r.price,
               })),
               "Last season",
             )
@@ -154,7 +160,7 @@ export function HistoryPanel() {
               })
             }
           >
-            Restore PSL 11 squads
+            Restore {isIPL(settings)?"IPL purchases":"PSL 11 squads"}
           </button>
         )}
       </div>
@@ -178,7 +184,8 @@ export function HistoryDialog({ popup }: { popup: Popup }) {
     locked,
     notice,
   } = useDesk();
-  const rows = settings.lastSeason ?? defaults;
+  const teams=leagueTeams(settings);
+  const rows=historyRows(settings);
   const links = linkHistory(players, rows),
     matched = new Set(Array.from(links.values()));
   const unmatched = rows.filter((r) => !matched.has(r));
@@ -206,7 +213,7 @@ export function HistoryDialog({ popup }: { popup: Popup }) {
     return (
       <ModalBox title="Upload last season’s squads">
         <p>
-          Use the template with Team, Name and Price (PKR) columns. Uploading
+          Use the template with Team, Name and Price ({currency(settings)}) columns. Uploading
           replaces previous squads and custom links.
         </p>
         <input
@@ -230,7 +237,7 @@ export function HistoryDialog({ popup }: { popup: Popup }) {
                   ),
                 );
                 const name = String(r.Name ?? "").trim(),
-                  price = Number(r["Price (PKR)"]);
+                  price = Number(r["Price ("+currency(settings)+")"]);
                 if (
                   !t ||
                   !name ||
@@ -307,7 +314,7 @@ export function HistoryDialog({ popup }: { popup: Popup }) {
     .map((r) => {
       const p =
         players.find((p) => links.get(p.id) === r) ||
-        FULL_CATALOGUE.find((p) => clean(p.name) === clean(r.name));
+        (isIPL(settings)?iplPlayers:FULL_CATALOGUE).find((p) => clean(p.name) === clean(r.name));
       const old = PSL_11_SQUADS[id]?.find((p) => p.name === r.name);
       return {
         row: r,
@@ -343,7 +350,7 @@ export function HistoryDialog({ popup }: { popup: Popup }) {
       {squad.map(({ row, player }) =>
         player ? null : (
           <p key={row.name}>
-            {row.name} · PKR {row.price.toLocaleString()}
+            {row.name} · {currency(settings)} {row.price.toLocaleString()}
           </p>
         ),
       )}

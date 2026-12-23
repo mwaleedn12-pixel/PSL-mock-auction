@@ -329,7 +329,13 @@ BEGIN
     SELECT (f.value->>'remainingPurse')::NUMERIC INTO v_team_purse
       FROM jsonb_array_elements(v_old->'franchises') AS f(value) WHERE f.value->>'id' = v_team;
     IF v_team_purse IS NULL OR v_amount > v_team_purse THEN RAISE EXCEPTION 'Insufficient team purse'; END IF;
-    IF (p_state->>'timerExpiresAt')::NUMERIC > extract(epoch FROM (NOW() + interval '15 seconds'))*1000
+    IF v_old->>'isTimerRunning' IS DISTINCT FROM 'true'
+       OR coalesce((v_old->>'timerExpiresAt')::numeric,0) <= extract(epoch FROM clock_timestamp())*1000
+       OR (v_old->'players'->((v_old->>'currentPlayerIndex')::integer))->>'status' IS DISTINCT FROM 'upcoming'
+       THEN RAISE EXCEPTION 'Bidding has closed for this player'; END IF;
+    IF p_state->>'isTimerRunning' IS DISTINCT FROM 'true'
+       OR coalesce((p_state->>'timerExpiresAt')::numeric,0) < (v_old->>'timerExpiresAt')::numeric
+       OR (p_state->>'timerExpiresAt')::NUMERIC > greatest((v_old->>'timerExpiresAt')::numeric, extract(epoch FROM (NOW() + interval '15 seconds'))*1000)
        THEN RAISE EXCEPTION 'Bid timer extension exceeds the allowed window'; END IF;
   ELSE
     IF v_new_bids IS DISTINCT FROM v_old_bids THEN RAISE EXCEPTION 'Bid history cannot be changed'; END IF;
@@ -373,9 +379,13 @@ BEGIN
       THEN RAISE EXCEPTION 'Invalid owner audit entry'; END IF;
   END IF;
   IF v_new_count = v_old_count AND (
-    p_state->>'timer' IS DISTINCT FROM v_old->>'timer' OR p_state->>'timerExpiresAt' IS DISTINCT FROM v_old->>'timerExpiresAt'
+    p_state->>'timerExpiresAt' IS DISTINCT FROM v_old->>'timerExpiresAt'
     OR p_state->>'isTimerRunning' IS DISTINCT FROM v_old->>'isTimerRunning'
   ) THEN RAISE EXCEPTION 'Only an accepted bid can extend the timer'; END IF;
+  -- Pass and out actions must preserve the authoritative countdown snapshot.
+  IF v_new_count = v_old_count THEN
+    p_state := jsonb_set(p_state,'{timer}',coalesce(v_old->'timer','0'::jsonb));
+  END IF;
 
   INSERT INTO public.psl_auction_rooms(room_id,state) VALUES(p_room_id,p_state)
   ON CONFLICT(room_id) DO UPDATE SET state = EXCLUDED.state;

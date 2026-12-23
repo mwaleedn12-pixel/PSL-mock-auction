@@ -1,6 +1,6 @@
 export type UserRole = 'admin' | 'team_owner' | 'spectator';
 
-export type RulePreset = 'PSL11' | 'PSL12' | 'Custom';
+export type RulePreset = 'PSL11' | 'PSL12' | 'IPL2027' | 'Custom';
 
 export type PlayerCategory = 'Platinum' | 'Diamond' | 'Gold' | 'Silver' | 'Emerging' | 'Supplementary';
 
@@ -94,6 +94,7 @@ export interface Franchise {
   minOverseas: number;
   maxOverseas: number;
   playingXI?: string[];
+  xiSlots?: string[];
   captainId?: string;
   viceCaptainId?: string;
   // RTM (Right to Match) Cards
@@ -130,6 +131,11 @@ export interface AuctionSettings {
   maxRetentions: number;
   maxDirectForeignSignings: number;
   openingQueue?: string[];
+  customQueue?: string[];
+  openingDelaySeconds?: number;
+  autoCloseBidding?: boolean;
+  playTeamAnthem?: boolean;
+  openedAt?: number;
   defaultTimerSeconds: number;
   timerResetSeconds: number;
   extensionSeconds: number;
@@ -208,6 +214,8 @@ export interface TradeOffer {
   id: string;
   fromFranchiseId: string;
   toFranchiseId: string;
+  offeredPlayerIds?: string[];
+  requestedPlayerIds?: string[];
   offeredPlayerId?: string;
   offeredCash?: number;
   requestedPlayerId?: string;

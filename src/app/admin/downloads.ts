@@ -1,5 +1,6 @@
 import type { AuctionSettings, Franchise, Player } from "@/types/auction";
-import { acquired, code, cost, money, palette, teamName } from "./model";
+import { currency } from "@/data/ipl";
+import { leagueMoney, acquired, code, cost, money, palette, teamName } from "./model";
 
 // Render at export resolution even on systems without colour emoji fonts.
 function symbol(c:CanvasRenderingContext2D,x:number,y:number,role:Player["primaryRole"]){
@@ -67,11 +68,12 @@ async function loadPhoto(url:string){
 }
 
 export async function downloadTeam(format:string,section:string,s:AuctionSettings,t:Franchise,players:Player[]){
+  const money=leagueMoney(s);
   const file=code(t)+"-"+section.toLowerCase().replaceAll(" ","-");
   if(format!=="Picture"){
     const x=await import("xlsx");
     const safe=(value:string)=>/^[\s]*[=+@-]/.test(value)?"'"+value:value;
-    const rows=[["Team","Owner","Auction","Player","Role","Country","Overseas","Uncapped","Signing","Price PKR","Leadership","Purse left PKR"],
+    const rows=[["Team","Owner","Auction","Player","Role","Country","Overseas","Uncapped","Signing","Price "+currency(s),"Leadership","Purse left "+currency(s)],
       ...players.map(p=>[teamName(t),safe(t.isClaimed?t.ownerName:""),safe(s.name),safe(p.name),p.primaryRole,safe(p.nationality),!!p.isOverseas,!!p.isUncapped,acquired(p),cost(p),captain(p,t),t.remainingPurse])];
     const book=x.utils.book_new();
     const sheet=x.utils.aoa_to_sheet(rows);
@@ -93,7 +95,7 @@ export async function downloadTeam(format:string,section:string,s:AuctionSetting
   const height=Math.max(600,420+groups.filter(g=>g.title).length*62+players.length*step);
   canvas.width=1080;canvas.height=height;
   const ctx=canvas.getContext("2d")!;
-  const [a,b]=palette[t.id];
+  const [a,b]=palette[t.id]??[t.primaryColor,t.secondaryColor];
   const txt=(value:string,x:number,y:number,size:number,color="#fff",width=920,bold=false,right=false)=>{
     ctx.fillStyle=color;ctx.textAlign=right?"right":"left";ctx.textBaseline="middle";
     ctx.font=bold?'700 '+size+'px "HD Barlow",sans-serif':'600 '+size+'px "HD Sans",sans-serif';
@@ -162,7 +164,8 @@ export async function downloadTeam(format:string,section:string,s:AuctionSetting
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
-export async function downloadTrade(a:Franchise,b:Franchise,t:import("@/types/auction").TradeOffer,give:Player|undefined,take:Player|undefined){
+export async function downloadTrade(a:Franchise,b:Franchise,t:import("@/types/auction").TradeOffer,give:Player[],take:Player[],settings:AuctionSettings){
+  const money=leagueMoney(settings);
   const canvas=document.createElement("canvas");
   canvas.width=1080;canvas.height=1080;
   const c=canvas.getContext("2d")!;
@@ -171,14 +174,21 @@ export async function downloadTrade(a:Franchise,b:Franchise,t:import("@/types/au
   c.fillText("TRADE CONFIRMED",540,160);
   for(const i of [0,1]){
     const team=i?b:a;
-    const x=288+i*504, player=i?give:take;
+    const x=288+i*504, items=i?give:take, player=items[0];
     const tone=palette[team.id]?.[0]||team.primaryColor;
     const fill=c.createLinearGradient(0,230,0,900);
     fill.addColorStop(0,tone);fill.addColorStop(1,"#101827");
     c.fillStyle=fill;c.beginPath();c.roundRect(x-230,230,460,650,32);c.fill();
     const badge=await loadPhoto(team.logo);if(badge)c.drawImage(badge,x-70,255,140,140);
-    const image=player&&await loadPhoto(player.photoUrl);if(image)c.drawImage(image,x-148,404,296,296);
-    c.fillStyle="white";c.font="bold 36px Arial";c.fillText(player?.name||"Cash",x,750,410);
+    c.fillStyle="white";c.font="bold 36px Arial";
+    if(items.length>1){
+      const step=346/items.length;
+      c.font="bold "+Math.min(36,step*.8)+"px Arial";
+      items.forEach((p,j)=>c.fillText(p.name,x,440+j*step,410));
+    } else {
+      const image=player&&await loadPhoto(player.photoUrl);if(image)c.drawImage(image,x-148,404,296,296);
+      c.fillText(player?.name||"Cash",x,750,410);
+    }
     c.font="26px Arial";c.fillText(teamName(team),x,810,410)
   }
   c.fillText(t.offeredCash?money(t.offeredCash)+" to "+b.name:t.requestedCash?money(t.requestedCash)+" to "+a.name:"Player for player",540,952);

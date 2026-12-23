@@ -9,17 +9,45 @@ create table if not exists public.psl_reviews (
 alter table public.psl_reviews enable row level security;
 revoke all on public.psl_reviews from public,anon,authenticated;
 
+-- Viewers do not have auth.users records. The browser keeps a private random
+-- key so another submission updates the same review without publishing the key.
+create table if not exists public.psl_viewer_reviews (
+ viewer_key uuid primary key,
+ rating smallint not null check (rating between 1 and 5),
+ body text not null check (length(body)<=500),
+ featured boolean not null default true,
+ submitted_at timestamptz not null default now()
+);
+alter table public.psl_viewer_reviews enable row level security;
+revoke all on public.psl_viewer_reviews from public,anon,authenticated;
+
+create or replace function public.psl_submit_viewer_review(viewer_key uuid,rating integer,body text)
+returns void language sql security definer set search_path=pg_catalog,public as $$
+ insert into public.psl_viewer_reviews(viewer_key,rating,body) values($1,$2,trim($3))
+ on conflict(viewer_key) do update set rating=excluded.rating,body=excluded.body,submitted_at=now(),featured=true
+$$;
+revoke all on function public.psl_submit_viewer_review(uuid,integer,text) from public;
+grant execute on function public.psl_submit_viewer_review(uuid,integer,text) to anon,authenticated;
+
 create or replace function public.psl_submit_review(rating integer,body text)
 returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
  if not exists(select from public.psl_user_roles where user_id=auth.uid()) then raise exception 'Sign in first';end if;
- insert into public.psl_reviews(user_id,rating,body) values(auth.uid(),$1,trim($2))
- on conflict(user_id) do update set rating=excluded.rating,body=excluded.body,submitted_at=now(),featured=false;
+ insert into public.psl_reviews(user_id,rating,body,featured) values(auth.uid(),$1,trim($2),true)
+ on conflict(user_id) do update set rating=excluded.rating,body=excluded.body,submitted_at=now(),featured=true;
 end $$;
 create or replace function public.psl_featured_reviews()
 returns table(name text,rating smallint,body text) language sql stable security definer set search_path=pg_catalog,public as $$
- select split_part(u.display_name,' ',1),r.rating,r.body from public.psl_reviews r join public.psl_user_roles u using(user_id)
- where r.featured order by r.submitted_at desc limit 50
+ select v.author,v.rating,v.body from (
+   select case when u.display_name like '%@%' then 'Member'
+          else coalesce(nullif(split_part(trim(u.display_name),' ',1),''),'Member') end author,
+          r.rating,r.body,r.submitted_at,r.user_id as sort_key
+     from public.psl_reviews r join public.psl_user_roles u using(user_id)
+    where r.featured
+   union all
+   select 'Viewer',r.rating,r.body,r.submitted_at,r.viewer_key
+     from public.psl_viewer_reviews r where r.featured
+ ) v order by v.submitted_at desc,v.sort_key
 $$;
 create or replace function public.psl_update_name(new_name text)
 returns void language plpgsql security definer set search_path=pg_catalog,public as $$

@@ -1,5 +1,8 @@
+import { currency } from "@/data/ipl";
+import { playerColors } from "@/components/PlayerIdentity";
 import { useAuction } from "@/context/AuctionContext";
 import {
+  leagueMoney,
   roster,
   teamName,
   acquired,
@@ -11,6 +14,7 @@ import { Badge, Crest, PanelTitle, Photo } from "../admin/ui";
 export function Standings() {
   const { franchises, players, activeFranchise, auctionStatus, settings } =
     useAuction();
+  const money=leagueMoney(settings);
   const sold = players.filter((p) => p.status === "sold");
   const teams = franchises
     .map((team) => {
@@ -25,12 +29,11 @@ export function Standings() {
     })
     .sort(
       (a, b) =>
-        Number(b.team.id === activeFranchise?.id) -
-          Number(a.team.id === activeFranchise?.id) || b.spent - a.spent,
+        b.squad.length-a.squad.length || b.spent-a.spent || a.team.name.localeCompare(b.team.name),
     );
   const download = () => {
     const rows = [
-      ["Team", "Player", "Role", "Status", "Price (PKR)", "Base (PKR)"],
+      ["Team", "Player", "Role", "Status", "Price ("+currency(settings)+")", "Base ("+currency(settings)+")"],
       ...players.map((p) => [
         franchises.find((t) => t.id === p.soldToFranchiseId)?.name || "",
         p.name,
@@ -87,17 +90,18 @@ export function Standings() {
           of {teams.length} at minimum size
         </Badge>
       </div>
-      {teams.map(({ team, squad, spent }) => (
+      {teams.map(({ team, squad, spent },rank) => (
         <details
           key={team.id}
-          className="ad-team ad-themed hd-standing"
+          className="ad-team ad-themed hd-standing hd-sweep"
           style={colors(team)}
         >
           <summary className="ad-wrap">
-            <Crest team={team} />
+            <b className="hd-rank">{rank+1}</b><Crest team={team} />
             <strong className="ad-grow">
               {teamName(team)} {team.id === activeFranchise?.id ? "· you" : ""}
             </strong>
+            <progress max={settings.maxSquadSize} value={squad.length}/>
             <Badge>
               {squad.length}/{settings.maxSquadSize} players
             </Badge>
@@ -108,7 +112,7 @@ export function Standings() {
             ⌄
           </summary>
           {squad.map((p) => (
-            <div key={p.id} className="ad-row ad-line">
+            <div key={p.id} className="ad-row ad-line hd-player-card hd-sweep" style={playerColors(p)}>
               <Photo p={p} />
               <strong className="ad-grow">{p.name}</strong>
               <Badge>{acquired(p)}</Badge>

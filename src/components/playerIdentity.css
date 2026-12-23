@@ -1,0 +1,87 @@
+.country-flag {
+  display:inline-block;
+  vertical-align:middle;
+  width:1.5em;
+  aspect-ratio:4/3;
+  border-radius:3px;
+  background:center / contain no-repeat;
+  filter:drop-shadow(0 1px 2px #0004);
+}
+.country-flag[data-flag="my"] {background-image:url("~flag-icons/flags/4x3/my.svg")}
+.country-flag[data-flag="pk"] {background-image:url("~flag-icons/flags/4x3/pk.svg")}
+.country-flag[data-flag="au"] {background-image:url("~flag-icons/flags/4x3/au.svg")}
+.country-flag[data-flag="gb-eng"] {background-image:url("~flag-icons/flags/4x3/gb-eng.svg")}
+.country-flag[data-flag="us"] {background-image:url("~flag-icons/flags/4x3/us.svg")}
+.country-flag[data-flag="wi"] {background-image:url("/flags/west-indies.svg")}
+.country-flag[data-flag="lk"] {background-image:url("~flag-icons/flags/4x3/lk.svg")}
+.country-flag[data-flag="nl"] {background-image:url("~flag-icons/flags/4x3/nl.svg")}
+.country-flag[data-flag="nz"] {background-image:url("~flag-icons/flags/4x3/nz.svg")}
+.country-flag[data-flag="zw"] {background-image:url("~flag-icons/flags/4x3/zw.svg")}
+.country-flag[data-flag="za"] {background-image:url("~flag-icons/flags/4x3/za.svg")}
+.country-flag[data-flag="np"] {background-image:url("~flag-icons/flags/4x3/np.svg")}
+.country-flag[data-flag="af"] {background-image:url("~flag-icons/flags/4x3/af.svg")}
+.country-flag[data-flag="gb-sct"] {background-image:url("~flag-icons/flags/4x3/gb-sct.svg")}
+.country-flag[data-flag="ae"] {background-image:url("~flag-icons/flags/4x3/ae.svg")}
+.country-flag[data-flag="bd"] {background-image:url("~flag-icons/flags/4x3/bd.svg")}
+.country-flag[data-flag="ie"] {background-image:url("~flag-icons/flags/4x3/ie.svg")}
+.country-flag[data-flag="om"] {background-image:url("~flag-icons/flags/4x3/om.svg")}
+.country-flag[data-flag="na"] {background-image:url("~flag-icons/flags/4x3/na.svg")}
+.country-flag[data-flag="ca"] {background-image:url("~flag-icons/flags/4x3/ca.svg")}
+.country-flag[data-flag="in"] {background-image:url("~flag-icons/flags/4x3/in.svg")}
+.country-flag[data-flag="ke"] {background-image:url("~flag-icons/flags/4x3/ke.svg")}
+.country-flag[data-flag="ug"] {background-image:url("~flag-icons/flags/4x3/ug.svg")}
+.country-flag[data-flag="hk"] {background-image:url("~flag-icons/flags/4x3/hk.svg")}
+.ad-face .country-flag {
+  position:absolute;
+  right:2px;
+  bottom:2px;
+  width:clamp(16px,38%,38px);
+  z-index:1;
+  outline:1px solid #ffffffa6;
+}
+.ad-stack .country-flag {display:none}
+.hd-sweep {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  --paint:color-mix(in srgb,var(--tone) 19%,transparent);
+  --accent:color-mix(in srgb,var(--tone) 45%,transparent);
+}
+.hd .hd-sweep.hd-player-card, .hd .team-rail .hd-sweep, .legacy-player.hd-sweep {
+  background:
+    radial-gradient(ellipse 80% 170% at 0% 0%,color-mix(in srgb,var(--tone) 35%,transparent),transparent),
+    linear-gradient(120deg,transparent 32%,color-mix(in srgb,var(--middle,var(--second)) 7%,transparent) 66%,color-mix(in srgb,var(--second) 21%,transparent)),
+    var(--surface,#101827);
+  border-color:color-mix(in srgb,var(--tone) 38%,var(--stroke,#334155));
+}
+.hd .hd-player-card:has(:checked) {outline:2px solid var(--link)}
+.hd .team-rail .hd-sweep.leading {border-color:var(--lime)}
+.hd .hd-player-card .ad-face img {background:linear-gradient(140deg,var(--tone),var(--middle) 74%,var(--second))}
+.hd .hd-player-card .ad-face {color:white;text-shadow:0 1px 3px #0009;background:color-mix(in srgb,var(--tone) 50%,#112234)}
+.hd .hd-player-card .hd-tags em:first-child,.hd .hd-player-card.ad-pick em {
+  --ink:color-mix(in srgb,var(--tone) 26%,var(--title));
+}
+.hd .hd-player-card .hd-tags,.hd .hd-player-card small,.hd .team-rail .hd-sweep small {color:color-mix(in srgb,var(--title) 56%,var(--dim))}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  :is(.hd[data-motion=on] .hd-sweep,.legacy-player.hd-sweep)::after {
+    content:"";
+    position:absolute;
+    inset:0;
+    z-index:-1;
+    pointer-events:none;
+    background:linear-gradient(118deg,transparent 41%,var(--paint) 41% 56%,color-mix(in srgb,var(--second) 16%,transparent) 56% 63%,transparent 63%);
+    transform:translateX(60%);
+    opacity:.46;
+    transition:transform .42s cubic-bezier(.2,.75,.25,1),opacity .28s;
+  }
+  .hd[data-motion=on] .hd-sweep,.legacy-player.hd-sweep {transition:transform .22s,border-color .25s,box-shadow .25s}
+  .hd[data-motion=on] .hd-sweep:is(:hover,:focus-within),.legacy-player.hd-sweep:hover {
+    transform:translateY(-3px);
+    border-color:var(--tone);
+    box-shadow:inset 0 46px 76px -42px var(--accent),0 0 26px -5px var(--paint);
+  }
+  .hd[data-motion=on] .hd-sweep:is(:hover,:focus-within)::after,.legacy-player.hd-sweep:hover::after {transform:translateX(0);opacity:1}
+  .hd[data-motion=on] .ad-rule-icon {transition:transform .3s,box-shadow .3s}
+  .hd[data-motion=on] .hd-sweep:is(:hover,:focus-within) :is(.ad-face,.ad-crest,.ad-rule-icon) {transform:translateY(-3px) scale(1.05);box-shadow:0 3px 20px var(--accent)}
+  .hd[data-motion=on] .team-rail .hd-sweep:hover .ad-crest {filter:none;opacity:1}
+}

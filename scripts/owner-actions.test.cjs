@@ -3,7 +3,7 @@ const fs = require("fs");
 (async () => {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create schema auth;
-create function auth.uid() returns uuid language sql as $$ select current_setting('tests.uid')::uuid $$;
+create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('tests.uid'),'')::uuid $$;
 create table auth.users(id uuid primary key, email text);
 create table psl_user_roles(user_id uuid,role text,franchise_id text,display_name text);
 create table psl_franchise_invites(used_at timestamptz,expires_at timestamptz);
@@ -35,6 +35,7 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
     },
     players: ["p1", "p2"].map((id) => ({
       id,
+      previousFranchiseId: id === "p1" ? "t1" : "t2",
       status: "upcoming",
       basePrice: 100,
     })),
@@ -61,6 +62,35 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   await assert.rejects(run(sign), /Join the current/);
   await login(1);
   await assert.rejects(remove(), /Auctioneer required/);
+  const historic = room.players.map((p,i)=>({...p,lastPSLPrice:i?4250000:19000000}));
+  historic.push({...historic[0],id:"p3",lastPSLPrice:1500000});
+  const setPool = players=>db.query("update psl_auction_rooms set state=jsonb_set(state,'{players}',$1::jsonb)",[JSON.stringify(players)]);
+  await setPool(historic);
+  const swap = {op:"offer",team:"t2",giveIds:["p1","p3"],takeIds:["p2"]};
+  await assert.rejects(run({...swap,giveIds:["p1","p1"]}), /Check players/);
+  await assert.rejects(run({...swap,giveIds:["p2"],takeIds:["p1"]}), /Check players/);
+  await db.exec("begin");
+  const pending = (await run(swap)).tradeOffers[0];
+  await db.exec("commit");
+  await assert.rejects(run({...sign,player:"p3"}),/pending trade/);
+  await assert.rejects(run({...swap,giveIds:["p3"]}),/pending trade/);
+  await login(2);
+  await db.exec("begin");
+  const result = await run({op:"accept",id:pending.id});
+  assert.deepEqual(result.franchises.map(t=>t.remainingPurse),[445750000,429500000]);
+  assert.deepEqual(result.players.map(p=>p.soldToFranchiseId),["t2","t1","t2"]);
+  assert.ok(result.players.every(p=>p.tradedIn && p.isRetained && p.status==="retained" && p.soldPrice===p.lastPSLPrice));
+  const slots=Array(11).fill("");
+  slots[10]="p3"; slots[3]="p1";
+  const lineup=(await run({op:"lineup",slots,captain:"p3",vice:"p1"})).franchises[1];
+  assert.deepEqual(lineup.playingXI,["p1","p3"]);
+  assert.deepEqual(lineup.xiSlots,slots);
+  await db.exec("rollback");
+  await assert.rejects(run({op:"lineup",slots}),/distinct players/);
+  await login(1);
+  await run({op:"cancel",id:pending.id});
+  await db.query("update psl_auction_rooms set state=$1",[JSON.stringify(room)]);
+  console.log("PASS previous-season multi-player trade, price, holds, slots and purse");
   await db.exec(
     "select psl_update_name('Test Owner');select psl_submit_review(4,'Great');select psl_submit_review(5,'Excellent')",
   );
@@ -74,10 +104,29 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   );
   assert.equal((await db.query("select * from psl_reviews")).rows.length, 1);
   await assert.rejects(db.exec("select psl_submit_review(6,'')"), /constraint/);
-  assert.equal(
-    (await db.query("select * from psl_featured_reviews()")).rows.length,
-    0,
-  );
+  const published = async () => (await db.query("select * from psl_featured_reviews()")).rows;
+  assert.deepEqual(await published(), [{name:"Test", rating:5, body:"Excellent"}]);
+  await login(3);
+  await db.exec("set role authenticated; select psl_submit_review(4,'Admin review'); reset role;");
+  await db.exec("set tests.uid=''; set role anon;");
+  const viewer = (rating, body) => db.query(
+    "select psl_submit_viewer_review('01234567-89ab-cdef-0123-456789abcdef',$1,$2)", [rating,body]);
+  await viewer(4, "First");
+  await viewer(5, "  Viewer review  ");
+  assert.equal((await published()).length, 3);
+  assert.deepEqual((await published())[0], {name:"Viewer",rating:5,body:"Viewer review"});
+  await assert.rejects(viewer(0,""), /constraint/);
+  await assert.rejects(viewer(4,"a".repeat(501)), /constraint/);
+  await assert.rejects(db.query("select * from psl_viewer_reviews"), /permission denied/);
+  await assert.rejects(db.query("select * from psl_reviews"), /permission denied/);
+  await assert.rejects(db.query("select psl_submit_review(3,'')"), /permission denied/);
+  await db.exec("reset role;");
+  await login(1);
+  await assert.rejects(run({...sign,player:"p2"}), /previous squad/);
+  await run({...sign,player:"p2",kind:"direct"});
+  await assert.rejects(run({...sign,player:"p2"}), /previous squad/);
+  await run({op:"remove",player:"p2"});
+  console.log("PASS public reviews for owners, admins and viewers, private storage, retention eligibility");
   await run(sign);
   await run({ op: "remove", player: "p1" });
   await run(sign);
@@ -174,6 +223,31 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   console.log(
     "PASS two isolated owner accounts, rename, review, rating validation, active deletion protection, completed deletion",
   );
+  await login(1);
+  await db.exec(`alter table psl_auction_rooms add primary key(room_id);
+    create or replace function psl_my_role() returns text language sql as
+    $$ select role from psl_user_roles where user_id=auth.uid() $$;`);
+  const security = fs.readFileSync("supabase/role_security.sql","utf8");
+  const start = security.indexOf("CREATE OR REPLACE FUNCTION public.psl_save_auction_state");
+  await db.exec(security.slice(start,security.indexOf("$$;", start)+3));
+  const state = {
+    auctionStatus:"Live",currentPlayerIndex:0,players:[{id:"a",status:"upcoming",basePrice:1000000}],
+    franchises:[{id:"t1",name:"One",remainingPurse:20000000}],
+    currentBids:[],timer:30,isTimerRunning:true,timerExpiresAt:Date.now()+30000
+  };
+  const reset = () => db.query("update psl_auction_rooms set state=$1",[JSON.stringify(state)]);
+  const submit = data => db.query("select psl_save_auction_state('psl12-main',$1)",[JSON.stringify({...state,...data})]);
+  const bid = {currentBids:[{franchiseId:"t1",franchiseName:"One",playerId:"a",amount:1000000}]};
+  await reset();
+  await submit({timer:22,franchiseStatuses:{t1:"skipped"}});
+  assert.equal((await db.query("select state from psl_auction_rooms")).rows[0].state.timer,30);
+  await reset();
+  await assert.rejects(submit({...bid,timerExpiresAt:Date.now()+65000}),/extension/);
+  await submit(bid);
+  state.timerExpiresAt=Date.now()-2000;
+  await reset();
+  await assert.rejects(submit(bid),/closed/);
+  console.log("PASS 30-second bidding, skip, excessive extension and expired bid checks");
   await db.close();
 })().catch((e) => {
   console.error(e.message, e.position, e.where);

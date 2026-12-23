@@ -1,12 +1,11 @@
 "use client";
 
+import { CountryFlag, playerColors } from "./PlayerIdentity";
 import React, { useState } from "react";
 import { Player } from "@/types/auction";
 import { formatPKR } from "@/lib/rules";
 import { useAuction } from "@/context/AuctionContext";
 import {
-  Globe,
-  UserCheck,
   Shield,
   Award,
   Flame,
@@ -100,6 +99,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
 
   return (
     <div
+      style={{ ...playerColors(player), backgroundImage: "linear-gradient(130deg,color-mix(in srgb,var(--tone) 23%,transparent),transparent 55%,color-mix(in srgb,var(--second) 15%,transparent))" }}
       className={`relative overflow-hidden rounded-3xl border transition-all duration-300 ${catStyle.glow} ${
         isDark ? "bg-slate-900/95 border-slate-800 text-white shadow-2xl" : "bg-white border-slate-200 shadow-md"
       }`}
@@ -156,13 +156,13 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${
               isDark ? "bg-blue-950/60 text-blue-300 border-blue-500/40" : "bg-blue-50 text-blue-800 border-blue-200"
             }`}>
-              <Globe className="w-3.5 h-3.5 text-blue-400" /> Overseas ({player.nationality})
+              <CountryFlag player={player} /> Overseas ({player.nationality})
             </span>
           ) : (
             <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full border font-bold ${
               isDark ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-emerald-50 text-emerald-800 border-emerald-200"
             }`}>
-              <UserCheck className="w-3.5 h-3.5 text-emerald-400" /> Domestic (Pakistan)
+              <CountryFlag player={player} /> Domestic (Pakistan)
             </span>
           )}
         </div>

@@ -93,6 +93,7 @@ interface AuctionContextType {
   // Actions
   startAuction: (waitForOpening?:boolean) => void;
   openRun: (ids:string[])=>void;
+  setOpeningQueue: (ids:string[])=>void;
   pauseAuction: () => void;
   finishAuction: () => void;
   resumeAuction: () => void;
@@ -335,10 +336,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     state.timerExpiresAt,state.isTimerRunning,state.announcementOverlay,(state.messages as AuctionMessage[]|undefined)?.filter(m=>m.channel==="spectators")
   ]);
   const receiveRoom = useCallback((state: Record<string, unknown>) => {
-    if(supabaseSaveTimeoutRef.current) clearTimeout(supabaseSaveTimeoutRef.current);
+
     remoteReady.current=true;
     setRoomIssue("");
-    lastShared.current = fingerprint(state);
+    const key = fingerprint(state);
+    if (key === lastShared.current) return;
+    if(supabaseSaveTimeoutRef.current) clearTimeout(supabaseSaveTimeoutRef.current);
+    lastShared.current = key;
     const {watchlists: privateLists, ...shared} = state;
     applySyncedState(shared);
   }, [applySyncedState]);
@@ -352,6 +356,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return "";
   };
 
+  // Countdown ticks derive from timerExpiresAt and don't change the shared room.
+  const timerSnapshot = useRef(timer);
+  timerSnapshot.current = timer;
   const persistState = useCallback(() => {
     if (typeof window !== "undefined" && isHydratedRef.current) {
       const stateToSave = {
@@ -367,7 +374,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         tradeOffers,
         eventLogs,
         rtmState,
-        timer,
+        timer:timerSnapshot.current,
         timerExpiresAt,
         isTimerRunning,
         messages,
@@ -380,7 +387,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
       } catch {}
 
-      // Supabase cloud persistence (debounced by 800ms to prevent flooding)
+      // Supabase cloud persistence (debounced to prevent flooding)
       const key = fingerprint(stateToSave);
       if (isSupabaseConfigured() && remoteReady.current && role !== "spectator" && key!==lastShared.current) {
         lastShared.current=key;
@@ -417,7 +424,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     tradeOffers,
     eventLogs,
     rtmState,
-    timer,
     timerExpiresAt,
     isTimerRunning,
     messages,
@@ -425,7 +431,6 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     announcementOverlay,
     role,
     authenticatedFranchiseId,
-    watchlists,
   ]);
 
   useEffect(()=>{
@@ -609,6 +614,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               setAdminUser({ id: userId, name: profile.display_name || "Auctioneer", email, createdAt: Date.now() });
             }
             setAuthenticatedFranchiseId(profile.role === "team_owner" ? profile.franchise_id : null);
+            const messagesRequest = client.from("psl_auction_owner_messages")
+              .select("*").order("created_at", { ascending: true }).then(result=>result);
             privateStateLoadedRef.current = profile.role !== "team_owner";
             if (profile.role === "team_owner" && profile.franchise_id) {
               setFranchises((current) => current.map((team) => team.id === profile.franchise_id
@@ -620,8 +627,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               setWatchlists((privateData?.watchlists as WatchlistItem[] | undefined) || []);
               privateStateLoadedRef.current = true;
             }
-            const { data: privateMessages } = await client.from("psl_auction_owner_messages")
-              .select("*").order("created_at", { ascending: true });
+            setAuthReady(true);
+            const { data: privateMessages } = await messagesRequest;
             if (version !== authVersion) return;
             const mappedMessages = (privateMessages || []).map(toOwnerMessage);
             setMessages((current) => [...current.filter((message) => message.channel === "spectators"), ...mappedMessages]);
@@ -646,8 +653,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             privateChannel.subscribe();
             privateChannelRef.current = privateChannel;
           };
-          const { data: authChange } = client.auth.onAuthStateChange((_event, session) => {
+          const { data: authChange } = client.auth.onAuthStateChange((event, session) => {
             const version = ++authVersion;
+            // Supabase may send recovery links to the configured Site URL.
+            // The SDK has persisted the recovery session before this event.
+            if (event === "PASSWORD_RECOVERY" && session && window.location.pathname === "/") {
+              window.location.replace("/reset-password");
+              return;
+            }
             window.setTimeout(() => {
               restoreRole(version, session?.user.id || null, session?.user.email).catch(()=>{if(version===authVersion)setAuthIssue("Could not restore your session. Retry the connection.")}).finally(() => {
                 if (version === authVersion) setAuthReady(true);
@@ -720,6 +733,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             });
 
           supabaseChannelRef.current = channel;
+        } else {
+          setAuthReady(true);
+          setRoomLoaded(true);
+          setAuthIssue("Unable to start Supabase. Check the project URL and publishable key.");
         }
       }
 
@@ -783,14 +800,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (lastCelebratedSaleRef.current === saleId) return;
     lastCelebratedSaleRef.current = saleId;
     soundEngine.playGavelHammerSound();
-    soundEngine.playFranchiseAnthem(announcementOverlay.franchise?.id);
+    if(settings.playTeamAnthem!==false)soundEngine.playFranchiseAnthem(announcementOverlay.franchise?.id,settings.openingDelaySeconds??5);
     soundEngine.announceSale(
       announcementOverlay.player.name,
       announcementOverlay.franchise?.name || "franchise",
       announcementOverlay.franchise?.city || "their city",
       announcementOverlay.amount || announcementOverlay.player.soldPrice || announcementOverlay.player.basePrice
     );
-  }, [announcementOverlay]);
+  }, [announcementOverlay,settings.playTeamAnthem,settings.openingDelaySeconds]);
 
   const loginWithAccount = async (email: string, password: string, expectedRole: "admin" | "team_owner") => {
     const client = getSupabase();
@@ -808,7 +825,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return {success:false,message:"Could not load account permissions. Retry the connection."};
     }
     if (!profile) {
-      if (expectedRole === "team_owner") {
+      if (expectedRole === "team_owner" || data.user.user_metadata?.account_type === "team_owner") {
         setRole("spectator");
         setAuthenticatedFranchiseId(null);
         return { success: false, message: "Account signed in. Use the one-time franchise invitation to finish owner setup." };
@@ -859,10 +876,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const { data, error } = await client.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { display_name: name.trim() } },
+        options: {
+          emailRedirectTo: window.location.origin + "/join",
+          data: { display_name: name.trim(), account_type: "team_owner" },
+        },
       });
       if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
-      if (!data.session) return { success: false, message: "No session was issued. Sign in and reopen your invitation." };
+      if (data.session) sendWelcome(data.session.access_token);
+      if (!data.session) return { success: false, message: "Confirm your email, then reopen your invitation and sign in to claim your team." };
     }
     const { data: franchiseId, error: claimError } = await client.rpc("psl_claim_franchise", {
       p_code: inviteCode.trim().toUpperCase(),
@@ -915,6 +936,17 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: false, message: "Auctioneer access requires a provisioned Supabase account. Configure Supabase to enable it." };
   };
 
+  function sendWelcome(token: string) {
+    // Account creation should still succeed when delivery is temporarily unavailable.
+    void fetch("/api/welcome", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      keepalive: true,
+    }).then(response => {
+      if (!response.ok) console.warn("Welcome email delivery failed.");
+    }).catch(() => console.warn("Welcome email service unavailable."));
+  }
+
   const signupAdmin = async (email: string, password: string, name: string, whatsapp?: string) => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Configure Supabase before creating an auctioneer account." };
@@ -928,8 +960,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
     if (error || !data.user) return { success: false, message: error?.message || "Account creation failed." };
 
+    if (data.session) sendWelcome(data.session.access_token);
     return data.session ? {success:true,message:"Account created. You are signed in."}
-      : {success:false,message:"No session was issued. Please sign in."};
+      : {success:true,message:"Check your email to confirm your account, then sign in."};
   };
 
   const sendPasswordReset = async (email: string) => {
@@ -939,7 +972,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       redirectTo: `${window.location.origin}/reset-password`,
     });
     if (error) return { success: false, message: error.message };
-    return { success: true, message: "If this email has an account, a password reset link is on its way." };
+    sessionStorage.setItem("recoveryEmail", email.trim());
+    window.location.assign("/reset-password?otp=1");
+    return { success: true, message: "If this email has an account, a reset code is on its way." };
   };
 
   const claimFranchise = (franchiseId: string, ownerName: string) => {
@@ -1184,9 +1219,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setRtmState(null);
 
     if(settings.openingQueue){
-      const queue=settings.openingQueue.filter(id=>players.some(p=>p.id===id&&p.status==="upcoming"));
+      const available=new Set(players.filter(p=>p.status==="upcoming").map(p=>p.id));
+      const queue=settings.openingQueue.filter(id=>available.has(id));
       const idx=queue.length ? players.findIndex(p=>p.id===queue[0]) : -1;
-      setSettings(s=>({...s,openingQueue:queue.slice(1)}));
+      setSettings(s=>({...s,openingQueue:queue.slice(1),openedAt:idx>=0?Date.now():undefined}));
       setCurrentPlayerIndex(idx);
       const running=idx>=0 && auctionStatus==="Live";
       setIsTimerRunning(running);
@@ -1303,7 +1339,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // Broadcast the sale celebration so every connected auction screen plays it once.
       const saleAnnouncement = {
         id: `sale-${playerToSell.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        expiresAt: Date.now() + 6500,
+        expiresAt: Date.now() + (settings.openingDelaySeconds ?? 5)*1000,
         type: "sold",
         player: { ...playerToSell, soldPrice, soldToFranchiseId },
         franchise: winningTeam,
@@ -1320,7 +1356,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
     },
-    [franchises, players, goToNextPlayer, broadcastSync]
+    [franchises, players, goToNextPlayer, broadcastSync, settings.openingDelaySeconds]
   );
 
   // Finalize current player (Sold, Unsold, or Trigger RTM)
@@ -1366,7 +1402,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             );
             addLog(
               "rtm",
-              `RTM Available: ${originalFranchise.name} can match ${finalBid.franchiseName}'s bid of PKR ${(finalBid.amount / 10000000).toFixed(2)} Cr for ${current.name}`,
+              `RTM Available: ${originalFranchise.name} can match ${finalBid.franchiseName}'s bid of ${settings.currency || "PKR"} ${(finalBid.amount / 10000000).toFixed(2)} Cr for ${current.name}`,
               {
                 playerId: current.id,
                 playerName: current.name,
@@ -1385,7 +1421,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } else {
         setAnnouncementOverlay({
           type: "unsold",
-          expiresAt: Date.now()+3500,
+          expiresAt: Date.now() + (settings.openingDelaySeconds ?? 5)*1000,
           player: current,
         });
         soundEngine.playGavelHammerSound();
@@ -1408,12 +1444,12 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       }
     },
-    [players, currentPlayerIndex, currentBids, franchises, settings.enableRTM, completePlayerSale, goToNextPlayer, broadcastSync]
+    [players, currentPlayerIndex, currentBids, franchises, settings.enableRTM, completePlayerSale, goToNextPlayer, broadcastSync, settings.openingDelaySeconds]
   );
 
   const undoLastAuctionResult = () => {
     if (role !== "admin") return { success: false, message: "Auctioneer access required." };
-    if (isTimerRunning || currentBids.length > 0 || rtmState) {
+    if (isTimerRunning || (currentBids.length > 0 && currentPlayer?.status!=="sold") || rtmState) {
       return { success: false, message: "Pause the current lot and finish or cancel its bids before undoing." };
     }
     const lastResultIndex = eventLogs.findIndex((log) => log.type === "sold" || log.type === "unsold");
@@ -1452,13 +1488,16 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       franchiseId: lastResult.franchiseId,
       franchiseName: lastResult.franchiseName,
       amount: lastResult.amount,
-      description: `Auctioneer undid the ${lastResult.type} result for ${target.name}.`,
+      description: `${adminUser?.name || "Auctioneer"} reversed the ${lastResult.type} result for ${target.name}.`,
     };
     const updatedEventLogs = [undoLog, ...eventLogs.filter((_, index) => index !== lastResultIndex)].slice(0, 200);
     const duration = settings.defaultTimerSeconds || 30;
 
     setPlayers(updatedPlayers);
     setFranchises(updatedFranchises);
+    setSettings(s=>({...s,openedAt:Date.now(),
+      openingQueue:currentPlayer && currentPlayer.id!==target.id && currentPlayer.status==="upcoming"
+        ? [currentPlayer.id,...(s.openingQueue??[]).filter(id=>id!==currentPlayer.id)] : s.openingQueue}));
     setCurrentPlayerIndex(targetIndex);
     setCurrentBids([]);
     setFranchiseStatuses({});
@@ -1533,7 +1572,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (newAmount <= rtmState.initialBidAmount) {
       return {
         success: false,
-        message: `Revised bid must be strictly greater than current bid of PKR ${(rtmState.initialBidAmount / 10000000).toFixed(2)} Crore!`,
+        message: `Revised bid must be strictly greater than current bid of ${settings.currency || "PKR"} ${(rtmState.initialBidAmount / 10000000).toFixed(2)} Crore!`,
       };
     }
 
@@ -1541,7 +1580,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (highestBidderTeam && highestBidderTeam.remainingPurse < newAmount) {
       return {
         success: false,
-        message: `${rtmState.highestBidderFranchiseName} does not have sufficient remaining purse for PKR ${(newAmount / 10000000).toFixed(2)} Cr!`,
+        message: `${rtmState.highestBidderFranchiseName} does not have sufficient remaining purse for ${settings.currency || "PKR"} ${(newAmount / 10000000).toFixed(2)} Cr!`,
       };
     }
 
@@ -1554,11 +1593,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setRtmState(nextState);
     soundEngine.playBidSound();
     soundEngine.speakAnnouncement(
-      `${rtmState.highestBidderFranchiseName} has raised the price to PKR ${(newAmount / 10000000).toFixed(2)} Crore! ${rtmState.originalFranchiseName}, do you accept?`
+      `${rtmState.highestBidderFranchiseName} has raised the price to ${settings.currency || "PKR"} ${(newAmount / 10000000).toFixed(2)} Crore! ${rtmState.originalFranchiseName}, do you accept?`
     );
     addLog(
       "rtm",
-      `${rtmState.highestBidderFranchiseName} raised final bid to PKR ${(newAmount / 10000000).toFixed(2)} Cr. ${rtmState.originalFranchiseName} deciding to match.`,
+      `${rtmState.highestBidderFranchiseName} raised final bid to ${settings.currency || "PKR"} ${(newAmount / 10000000).toFixed(2)} Cr. ${rtmState.originalFranchiseName} deciding to match.`,
       {
         franchiseId: rtmState.highestBidderFranchiseId,
         franchiseName: rtmState.highestBidderFranchiseName,
@@ -1566,7 +1605,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
     broadcastSync({ rtmState: nextState });
-    return { success: true, message: `Final price raised to PKR ${(newAmount / 10000000).toFixed(2)} Cr.` };
+    return { success: true, message: `Final price raised to ${settings.currency || "PKR"} ${(newAmount / 10000000).toFixed(2)} Cr.` };
   };
 
   const acceptRtmFinal = () => {
@@ -1581,7 +1620,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!rtmState || rtmState.stage !== "rtm_decision" || !rtmState.revisedBidAmount) return;
     addLog(
       "rtm",
-      `${rtmState.originalFranchiseName} declined to match PKR ${(rtmState.revisedBidAmount / 10000000).toFixed(2)} Cr. Sold to ${rtmState.highestBidderFranchiseName}!`,
+      `${rtmState.originalFranchiseName} declined to match ${settings.currency || "PKR"} ${(rtmState.revisedBidAmount / 10000000).toFixed(2)} Cr. Sold to ${rtmState.highestBidderFranchiseName}!`,
       {
         franchiseId: rtmState.originalFranchiseId,
         franchiseName: rtmState.originalFranchiseName,
@@ -1654,6 +1693,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const lastTick = useRef({deadline:0, remaining:-1});
   // Master Synchronized Timer Tick (Wall-Clock Epoch Based)
   useEffect(() => {
     if (auctionStatus === "Live" && isTimerRunning) {
@@ -1661,6 +1701,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!timerExpiresAt) return;
         const now = Date.now();
         const remaining = Math.max(0, Math.ceil((timerExpiresAt - now) / 1000));
+        if(remaining>0 && lastTick.current.deadline===timerExpiresAt && lastTick.current.remaining===remaining)return;
+        lastTick.current={deadline:timerExpiresAt,remaining};
         setTimer(remaining);
 
         if (remaining <= 5 && remaining > 0) {
@@ -1674,14 +1716,14 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             lastFinalizedIdxRef.current = currentPlayerIndex;
             setIsTimerRunning(false);
             setTimerExpiresAt(null);
-            finalizePlayer();
+            if(settings.autoCloseBidding!==false)finalizePlayer();
           }
         }
       }, 250);
 
       return () => clearInterval(interval);
     }
-  }, [role,auctionStatus, isTimerRunning, timerExpiresAt, currentPlayerIndex, finalizePlayer]);
+  }, [role,auctionStatus, isTimerRunning, timerExpiresAt, currentPlayerIndex, finalizePlayer, settings.autoCloseBidding]);
 
   // Real-time automatic skip/out rule check
   useEffect(() => {
@@ -1704,11 +1746,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     if (allOthersOut && eligibleFranchises.length > 0) {
-      if (settings.autoSellOnAllOut) {
+      if (settings.autoCloseBidding!==false && settings.autoSellOnAllOut) {
         finalizePlayer();
       }
     }
-  }, [franchiseStatuses, auctionStatus, isTimerRunning, highestBid, currentPlayer, franchises, players, settings.autoSellOnAllOut, finalizePlayer]);
+  }, [franchiseStatuses, auctionStatus, isTimerRunning, highestBid, currentPlayer, franchises, players, settings.autoSellOnAllOut, settings.autoCloseBidding, finalizePlayer]);
 
   // Place a Bid
   const placeBid = (franchiseIdParam?: string, customAmount?: number): { success: boolean; message: string } => {
@@ -1777,13 +1819,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     // Timer expiration check: Do not allow expired bids
     const currentRemaining = timerExpiresAt ? Math.max(0, Math.ceil((timerExpiresAt - Date.now()) / 1000)) : timer;
-    if (currentRemaining <= 0 && isTimerRunning) {
+    if (!isTimerRunning || currentRemaining <= 0 || rtmState) {
       return { success: false, message: "Countdown timer has expired for this player. No late bids allowed." };
     }
 
     // Reset or extend timer: Reset to 10 seconds when a valid bid arrives during final 10 seconds
     const newTimerVal = currentRemaining <= 10 ? 10 : Math.max(currentRemaining, 10);
-    const newExpiresAt = Date.now() + newTimerVal * 1000;
+    const newExpiresAt = Math.max(timerExpiresAt ?? 0, Date.now() + 10000);
 
     setTimer(newTimerVal);
     setTimerExpiresAt(newExpiresAt);
@@ -1799,7 +1841,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updatedBids = [...currentBids, newBid];
     setCurrentBids(updatedBids);
 
-    addLog("bid", `${franchise.name} placed bid of PKR ${(proposedAmount / 10000000).toFixed(2)} Cr`, {
+    addLog("bid", `${franchise.name} placed bid of ${settings.currency || "PKR"} ${(proposedAmount / 10000000).toFixed(2)} Cr`, {
       playerId: currentPlayer.id,
       playerName: currentPlayer.name,
       franchiseId: franchise.id,
@@ -1820,7 +1862,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       currentPlayerIndex,
     });
 
-    return { success: true, message: `Bid of PKR ${(proposedAmount / 10000000).toFixed(2)} Cr accepted for ${franchise.name}!` };
+    return { success: true, message: `Bid of ${settings.currency || "PKR"} ${(proposedAmount / 10000000).toFixed(2)} Cr accepted for ${franchise.name}!` };
   };
 
   const skipCurrentPlayer = (franchiseIdParam?: string) => {
@@ -2113,12 +2155,22 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  const setOpeningQueue = (ids:string[]) => {
+    if(role !== "admin" || auctionStatus==="Completed") return;
+    const available = new Set(players.filter(p=>p.status==="upcoming" && (p!==currentPlayer || !["Live","Paused"].includes(auctionStatus))).map(p=>p.id));
+    const queued = Array.from(new Set(ids)).filter(id=>available.has(id));
+    const active = currentPlayer && ["Live","Paused"].includes(auctionStatus);
+    setSettings(s=>active ? {...s,openingQueue:queued} : {...s,customQueue:queued});
+  };
+
   const openRun = (ids:string[]) => {
     if(role!=="admin"||auctionStatus!=="Live"||currentPlayer || !ids.length)return;
     const first=players.findIndex(p=>p.id===ids[0] && ["upcoming","unsold"].includes(p.status));
     if(first<0)return;
-    setPlayers(players.map(p=>ids.includes(p.id)&&p.status==="unsold"?{...p,status:"upcoming",currentPrice:p.basePrice}:p));
-    setSettings(s=>({...s,openingQueue:ids.slice(1)}));
+    const run = new Set(ids);
+    if(players[first].status==="unsold")
+      setPlayers(players.map(p=>run.has(p.id)&&p.status==="unsold"?{...p,status:"upcoming",currentPrice:p.basePrice}:p));
+    setSettings(s=>({...s,openingQueue:ids.slice(1),openedAt:Date.now(),customQueue:s.customQueue?.filter(id=>!run.has(id)) ?? []}));
     selectPlayerForAuction(ids[0]);
   };
 
@@ -2127,7 +2179,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if(role!=="admin"||["Live","Paused"].includes(auctionStatus))return;
     if(waitForOpening){
       setAuctionStatus("Live");
-      setSettings(s=>({...s,openingQueue:[]}));
+      setSettings(s=>({...s,openingQueue:[],openedAt:undefined}));
       setCurrentPlayerIndex(-1);
       setCurrentBids([]);setIsTimerRunning(false);setTimerExpiresAt(null);
       addLog("start","The auction has started.");
@@ -2477,7 +2529,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!franchise) return;
 
     if (franchise.remainingPurse < pslPlayer.pricePKR) {
-      alert(`${franchise.name} does not have sufficient purse for PKR ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr!`);
+      alert(`${franchise.name} does not have sufficient purse for ${settings.currency || "PKR"} ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr!`);
       return;
     }
 
@@ -2536,7 +2588,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     addLog(
       "retention",
-      `${franchise.name} retained PSL 11 star ${pslPlayer.name} for PKR ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr.`,
+      `${franchise.name} retained PSL 11 star ${pslPlayer.name} for ${settings.currency || "PKR"} ${(pslPlayer.pricePKR / 10000000).toFixed(2)} Cr.`,
       {
         franchiseId,
         franchiseName: franchise.name,
@@ -2678,7 +2730,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         cancelRtm,
         shuffleUpcomingPlayers,
         reEnterUnsoldPlayers,
-        startAuction, openRun,
+        startAuction, openRun, setOpeningQueue,
         pauseAuction,
         finishAuction:()=>{if(role==="admin"&&!currentPlayer){setAuctionStatus("Completed");setIsTimerRunning(false);setTimerExpiresAt(null);addLog("admin","Auction complete.")}},
         resumeAuction,

@@ -13,7 +13,7 @@ import { HammerdownLandingPage } from "@/components/HammerdownLandingPage";
 import { INITIAL_FRANCHISES } from "@/data/initialFranchises";
 export default function LandingPage() {
   const router = useRouter();
-  const [home, showHome] = useState(true);
+  const [home, showHome] = useState(false);
   const {
     role,
     authReady,
@@ -57,9 +57,15 @@ export default function LandingPage() {
   useEffect(() => {
     const navigate = () => {
       const screen = window.location.hash.slice(1);
-      if (screen === "login" || screen === "signup" || screen === "forgot")
-        openScreen(screen);
-      else showHome(true);
+      if (screen === "home" || screen === "contact") {
+        showHome(true);
+        return;
+      }
+      openScreen(screen === "signup" || screen === "forgot" ? screen : "login");
+      if (new URLSearchParams(screen).has("error_description")) {
+        setError("This email link is invalid or has expired. Please request a new link.");
+        history.replaceState(history.state, "", "/");
+      }
     };
     navigate();
     window.addEventListener("hashchange", navigate);
@@ -67,74 +73,55 @@ export default function LandingPage() {
   }, []);
 
   const navigateTo = (screen: HammerdownAuthMode) => {
-    const url = "#" + screen;
+    const url = screen === "login" ? "/" : "#" + screen;
     window.history.pushState(null, "", url);
     openScreen(screen);
   };
 
-  // --- AUCTIONEER LOGIN ---
-  const handleAdminLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setSuccess(null);
-    setLoading(true);
-    const res = await loginWithAccount(adminEmail, adminPassword, "admin");
-    setLoading(false);
-    if (res.success) {
-      setSuccess("Welcome to the auctioneer control room. Redirecting...");
-    } else {
-      setError(res.message || "Invalid credentials.");
-    }
-  };
-
-  const handleAuctioneerSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccess(null);
-    if (adminPassword !== adminConfirmPassword) {
+    if (adminAuthMode === "signup" && adminPassword !== adminConfirmPassword) {
       setError("Your passwords do not match.");
       return;
     }
     setLoading(true);
-    const res = await signupAdmin(
-      adminEmail,
-      adminPassword,
-      adminName,
-      adminWhatsApp,
-    );
-    setLoading(false);
-    if (res.success) {
-      setSuccess(res.message);
+    try {
+      const result = adminAuthMode === "signup"
+        ? await signupAdmin(adminEmail, adminPassword, adminName, adminWhatsApp)
+        : adminAuthMode === "forgot"
+          ? await sendPasswordReset(adminEmail)
+          : await loginWithAccount(adminEmail, adminPassword, "admin");
+      if (!result.success) {
+        setError(result.message);
+        return;
+      }
       setAdminPassword("");
       setAdminConfirmPassword("");
-      setAdminWhatsApp("");
-      window.history.replaceState(null, "", "#login");
-      setAdminAuthMode("login");
-    } else {
-      setError(res.message);
+      if (adminAuthMode === "signup") {
+        setAdminWhatsApp("");
+        window.history.replaceState(history.state, "", "/");
+        setAdminAuthMode("login");
+      }
+      setSuccess(result.message);
+    } catch {
+      setError("Unable to reach the sign-in service. Check your connection and try again.");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handlePasswordResetRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccess(null);
-    setLoading(true);
-    const res = await sendPasswordReset(adminEmail);
-    setLoading(false);
-    if (res.success) setSuccess(res.message);
-    else setError(res.message);
-  };
-
-  if (!authReady || adminUser || role === "team_owner")
+  if (adminUser || role === "team_owner")
     return (
       <main className="hd hd-auth grid place-items-center">
         Restoring your session…
       </main>
     );
 
-  const back = () => {
-    history.pushState(null, "", "/");
+  const about = () => {
+    history.pushState(null, "", "/#home");
     showHome(true);
     window.scrollTo(0, 0);
   };
@@ -142,7 +129,6 @@ export default function LandingPage() {
     return (
       <HammerdownFrame
         home
-        onBack={back}
         onSignIn={() => navigateTo("login")}
         onSignUp={() => navigateTo("signup")}
       >
@@ -157,7 +143,7 @@ export default function LandingPage() {
   return (
     <HammerdownFrame
       home={false}
-      onBack={back}
+      onBack={adminAuthMode === "login" ? about : undefined}
       onSignIn={() => navigateTo("login")}
       onSignUp={() => navigateTo("signup")}
     >
@@ -178,13 +164,7 @@ export default function LandingPage() {
         success={success}
         loading={loading}
         offline={!isSupabaseConfigured()}
-        onSubmit={
-          adminAuthMode === "signup"
-            ? handleAuctioneerSignup
-            : adminAuthMode === "forgot"
-              ? handlePasswordResetRequest
-              : handleAdminLogin
-        }
+        onSubmit={handleSubmit}
       />
     </HammerdownFrame>
   );

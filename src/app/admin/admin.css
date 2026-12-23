@@ -614,9 +614,6 @@ body:has(.ad-dialog[open]) {overflow:hidden}
 .hd-catalogue-filters button:is(:hover,[aria-pressed=true]){color:var(--title);border-color:var(--lime);background:color-mix(in srgb,var(--lime) 13%,transparent)}
 .hd-catalogue-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,355px),1fr));gap:12px;margin-top:18px}
 .hd-catalogue-grid article{--role:#ffab6c;position:relative;display:flex;align-items:center;gap:11px;min-height:118px;padding:15px 14px 15px 17px;min-width:0;border:1px solid var(--stroke);border-radius:17px;background:linear-gradient(115deg,color-mix(in srgb,var(--role) 9%,transparent),transparent 53%),var(--surface);content-visibility:auto;contain-intrinsic-size:auto 90px}
-.hd-catalogue-grid article[data-role=Bowler]{--role:#71afff}
-.hd-catalogue-grid article[data-role=Wicketkeeper]{--role:#c39bff}
-.hd-catalogue-grid article[data-role=All-Rounder]{--role:#c8f373}
 .hd-catalogue-grid article:before{content:"";position:absolute;inset:10% auto 10% 0;width:4px;border-radius:10px;background:var(--role);box-shadow:0 0 14px var(--role)}
 .ad .hd-catalogue-grid .ad-face{width:54px;height:54px;flex:none;background:var(--role);color:#19212e;border:2px solid var(--role);border-radius:16px;box-shadow:0 6px 22px color-mix(in srgb,var(--role) 25%,transparent);overflow:hidden}
 .hd-catalogue-grid article>div{min-width:0;flex:1;overflow-wrap:anywhere}

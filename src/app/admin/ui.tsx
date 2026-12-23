@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CountryFlag } from "@/components/PlayerIdentity";
+import { currency } from "@/data/ipl";
+import { leagueMoney } from "./model";
 import { Check, Minus, Plus, X } from "lucide-react";
 import type { Franchise, Player } from "@/types/auction";
 import { colors, money, teamName, useDesk } from "./model";
@@ -10,7 +13,7 @@ export function Stack({items}:{items:Franchise[]}) {
   return <span className="ad-stack">{items.map(team=><Crest key={team.id} team={team}/>)}</span>;
 }
 export function Photo({p}:{p:Player}) {
-  return <span className="ad-face">{p.name.charAt(0)}{p.photoUrl && <img key={p.photoUrl} alt="" loading="lazy" src={p.photoUrl} onError={e=>e.currentTarget.removeAttribute("src")}/>}</span>;
+  return <span className="ad-face">{p.name.charAt(0)}{p.photoUrl && <img key={p.photoUrl} alt="" loading="lazy" src={p.photoUrl} onError={e=>e.currentTarget.removeAttribute("src")}/>}<CountryFlag player={p} /></span>;
 }
 export function Badge({children}:{children:ReactNode}) {
   return <span className="ad-badge">{children}</span>;
@@ -42,10 +45,12 @@ export function Actions({label,onSave,disabled=false,children}:{label:string;onS
     <button type="button" className="ad-btn ad-go" disabled={disabled} onClick={onSave}><Check/>{label}</button></div>;
 }
 export function Amount({label,value,set,optional=false,focus=false}:{label:string;value:number;set:(n:number)=>void;optional?:boolean;focus?:boolean}) {
+  const {room:{settings}}=useDesk();
+  const money=leagueMoney(settings);
   const [factor,unit]=useState(value>=1e7 && value%1e5===0?1e7:1e5);
   return <div className="ad-field">
     <strong>{label}</strong>
-    <div className="ad-amount"><span>PKR</span>
+    <div className="ad-amount"><span>{currency(settings)}</span>
       <input key={factor} data-focus={focus||undefined} type="number" step=".01" min={optional?0:.01} aria-label={label}
         defaultValue={value ? value/factor : ""} onChange={e=>set(e.target.validity.valid ? Math.round(Number(e.target.value)*factor) : -1)}/>
       {[1e5,1e7].map(n=><button key={n} aria-pressed={factor===n} type="button" onClick={()=>unit(n)}>{n===1e5?"L":"Cr"}</button>)}

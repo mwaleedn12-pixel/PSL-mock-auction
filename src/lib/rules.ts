@@ -55,6 +55,7 @@ export function validateBid(
   defaultBasePrice: number = 6000000,
   settings?: AuctionSettings
 ): { valid: boolean; reason?: string } {
+  const amount = (n:number)=>formatPKR(n).replace("PKR",settings?.season==="TATA IPL 2027"?"INR":"PKR");
   // Check minimum increment
   const minRequired = currentHighestBid
     ? currentHighestBid + getNextMinimumIncrement(currentHighestBid, settings?.basePrices)
@@ -63,7 +64,7 @@ export function validateBid(
   if (proposedBid < minRequired) {
     return {
       valid: false,
-      reason: `Bid must be at least ${formatPKR(minRequired)} under official PSL increment brackets.`
+      reason: `Bid must be at least ${amount(minRequired)} under this auction’s bid rules.`
     };
   }
 
@@ -71,7 +72,7 @@ export function validateBid(
   if (proposedBid > franchise.remainingPurse) {
     return {
       valid: false,
-      reason: `Insufficient purse! Remaining: ${formatPKR(franchise.remainingPurse)}.`
+      reason: `Insufficient purse! Remaining: ${amount(franchise.remainingPurse)}.`
     };
   }
 
@@ -107,7 +108,7 @@ export function validateBid(
   if (purseAfterBid < reservePurseNeeded) {
     return {
       valid: false,
-      reason: `Reserve purse rule: Need ${formatPKR(reservePurseNeeded)} reserved to complete minimum squad of ${minSquadSize}.`
+      reason: `Reserve purse rule: Need ${amount(reservePurseNeeded)} reserved to complete minimum squad of ${minSquadSize}.`
     };
   }
 

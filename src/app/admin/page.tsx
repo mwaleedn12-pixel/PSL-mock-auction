@@ -14,23 +14,26 @@ import { RulesDialog } from "./Rules";
 import {applyHistory} from "./History";
 import { PoolDialog } from "./Players";
 import { RosterDialog } from "./Rosters";
+import { stadiumSurface } from "@/lib/stadiumSurface";
 import "./admin.css";
+import "./desk-refresh.css";
+import { isIPL, currency, iplTeams, iplPlayers, leagueLogo } from "@/data/ipl";
 
 import {AccountBar} from "@/components/AccountBar";
 import {SurfaceMotion} from "@/components/SurfaceMotion";
 
-function Header({home,children}:{home:()=>void;children:ReactNode}){
+function Header({children}:{children:ReactNode}){
  const [bright]=usePreference("hammerdown.bright",false);
  const {moving}=useMotionPreference();
- return <div className="hd ad" data-theme={bright?"bright":"dark"} data-motion={moving?"on":"off"}>
- <SurfaceMotion/><AccountBar home={home}/><main className="ad-main">{children}</main></div>
+ return <div className="hd ad" style={stadiumSurface()} data-theme={bright?"bright":"dark"} data-motion={moving?"on":"off"}>
+ <SurfaceMotion/><AccountBar/><main className="ad-main">{children}</main></div>
 }
 
-function CreateOptions({select}:{select:()=>void}) {
+function CreateOptions({select}:{select:(ipl:boolean)=>void}) {
   return <>
     <h1>Create <em>auction</em></h1>
     <div className="ad-duo ad-create">
-      <button className="ad-preset ad-green" onClick={select}>
+      <button className="ad-preset ad-green" onClick={()=>select(false)}>
         <img className="ad-psl" src="/hammerdown/psl.png" alt="HBL PSL"/>
         <strong>HBL PSL 2027</strong>
         <small>HBL PSL 2027 · SEASON 12 · PKR</small>
@@ -38,18 +41,23 @@ function CreateOptions({select}:{select:()=>void}) {
         <PresetStats/>
         <span className="ad-line ad-select"><CalendarDays/>Published 27 Nov 2026<span className="ad-btn ad-go">Select <ArrowRight/></span></span>
       </button>
-      <div><div className="ad-custom"><LockKeyhole/><Shield/><Plus/><strong>CUSTOM</strong>Not available yet</div>
-        <p className="ad-note"><LockKeyhole/>Custom setups are not available yet.</p>
-      </div>
+      <button className="ad-preset ad-green hd-ipl" onClick={()=>select(true)}>
+        <img className="ad-psl" src="/ipl/ipl.png" alt="IPL"/>
+        <strong>TATA IPL 2027</strong>
+        <small>INDIAN PREMIER LEAGUE · MOCK AUCTION · INR</small>
+        <Stack items={iplTeams}/>
+        <PresetStats ipl/>
+        <span className="ad-line ad-select">2026 auction pool<span className="ad-btn ad-go">Select <ArrowRight/></span></span>
+      </button>
     </div>
   </>;
 }
-function PresetStats(){
-  return <span className="ad-wrap ad-preset-stats">{["0 players","4 base prices","0 signings","Budget PKR 45 Cr","Squad 16–20"].map(s=><Badge key={s}>{s}</Badge>)}</span>;
+function PresetStats({ipl=false}:{ipl?:boolean}){
+  return <span className="ad-wrap ad-preset-stats">{(ipl?[iplPlayers.length+" players","8 base prices","10 teams","INR 125 Cr","Squad 18–25"]:["0 players","4 base prices","0 signings","Budget PKR 45 Cr","Squad 16–20"]).map(s=><Badge key={s}>{s}</Badge>)}</span>;
 }
 
-function EditAuction({room,save,remove}:{room?:AuctionSetup;save:(name:string,start:string)=>void;remove?:()=>void}){
-  const [name,setName]=useState(room?.settings.name || "HBL PSL 2027 Auction");
+function EditAuction({room,save,remove,ipl}:{ipl:boolean;room?:AuctionSetup;save:(name:string,start:string)=>void;remove?:()=>void}){
+  const [name,setName]=useState(room?.settings.name || (ipl?"TATA IPL 2027 Auction":"HBL PSL 2027 Auction"));
   const last=room?.settings.scheduledStartTime;
   const local=last && Number.isFinite(Date.parse(last)) ? new Date(Date.parse(last)+5*3600000).toISOString() : "";
   const [date,setDate]=useState(local.slice(0,10));
@@ -57,40 +65,42 @@ function EditAuction({room,save,remove}:{room?:AuctionSetup;save:(name:string,st
   const start=date && time ? date+"T"+time+":00+05:00" : "";
   return <ModalBox title={room?"Edit auction":"Create auction"}>
     {!room && <>
+      {ipl ? <div className="ad-green ad-mini hd-ipl"><div className="ad-line"><img src="/ipl/ipl.png" className="ad-psl" alt="IPL"/><h3>TATA IPL 2027 · INR</h3></div><Stack items={iplTeams}/></div> :
       <div className="ad-green ad-mini">
         <div className="ad-line"><img src="/hammerdown/psl.png" alt="" className="ad-psl"/><div><h3>HBL PSL 2027</h3><small>HBL PSL 2027 · PKR · 8 teams</small></div></div>
         <Stack items={teams}/>
-      </div>
-      <PresetStats/>
+      </div>}
+      <PresetStats ipl={ipl}/>
     </>}
     <label className="ad-field">Auction name<input data-focus maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
     {!room && <small>3–100 characters · unique to your dashboard</small>}
-    <strong>Auction start <Badge>Optional</Badge></strong>
+    <strong>Auction start <Badge>Required</Badge></strong>
     <div className="ad-line ad-date">
-      <label className="ad-field">Date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-      <label className="ad-field">Time<input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>
+      <label className="ad-field">Date<input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <label className="ad-field">Time<input type="time" required value={time} onChange={e=>setTime(e.target.value)}/></label>
       {(date||time) && <button className="ad-btn" onClick={()=>{setDate("");setTime("")}}>Clear</button>}
     </div>
     <small>{start?stamp(start):"You can change this later."} <Badge>Asia/Karachi</Badge></small>
-    <Actions label={room?"Save changes":"Create auction"} disabled={name.trim().length<3 || !!date!==!!time} onSave={()=>save(name.trim(),start)}>
+    <Actions label={room?"Save changes":"Create auction"} disabled={name.trim().length<3 || !start || !Number.isFinite(Date.parse(start))} onSave={()=>save(name.trim(),start)}>
       {remove && <button className="ad-btn ad-danger" onClick={remove}><Trash2/>Delete auction</button>}
     </Actions>
   </ModalBox>;
 }
 
 export default function AdminPage(){
-  const {adminUser,authReady}=useAuction();
+  const {adminUser,authReady,role}=useAuction();
   const router=useRouter();
   useEffect(()=>{
-    if(authReady && !adminUser) router.replace("/");
-  },[authReady,adminUser,router]);
-  if(!authReady || !adminUser) return <main className="hd ad ad-empty">Restoring your dashboard…</main>;
+    if(authReady && (!adminUser || role!=="admin")) router.replace(role==="team_owner"?"/auction#squad":"/");
+  },[authReady,adminUser,role,router]);
+  if(!authReady || !adminUser || role!=="admin") return null;
   return <Workspace key={adminUser.id} user={adminUser}/>;
 }
 
 function Workspace({user}:{user:AdminUser}){
   const app=useAuction();
   const router=useRouter();
+  const [ipl,setIPL]=useState(false);
   const [saved,setSaved]=useState<AuctionSetup[]>([]);
   const [screen,setScreen]=useState("");
   const [popup,setPopup]=useState<Popup|null>(null);
@@ -140,9 +150,10 @@ function Workspace({user}:{user:AdminUser}){
     else notice("");
   };
   const edit=async (name:string,scheduledStartTime:string)=>{
+    if(!scheduledStartTime || !Number.isFinite(Date.parse(scheduledStartTime)))return notice("Select the date and time.");
     if(all.some(r=>r.settings.id!==selected?.settings.id && r.settings.name.toLowerCase()===name.toLowerCase())) return notice("Choose a different auction name.");
     if(selected) return save({settings:{...room.settings,name,scheduledStartTime}});
-    const draft=newDraft(shared.settings,name,scheduledStartTime);
+    const draft=newDraft(shared.settings,name,scheduledStartTime,ipl);
     if(await write(draft)) navigate(draft.settings.id);
   };
   const proceed=(action:typeof next,team?:Franchise)=>{
@@ -177,11 +188,11 @@ function Workspace({user}:{user:AdminUser}){
     requestAnimationFrame(()=>document.getElementById("ad-tabs")?.scrollIntoView({block:"start"}));
   };
   const setInvite=(team:string,url:string)=>setInvites(old=>({...old,[team]:url}));
-  return <Header home={()=>navigate()}>
+  return <Header>
     <DeskContext.Provider value={{room,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate}}>
     {app.roomIssue && <p className="ad-note" role="status">{app.roomIssue} <button onClick={()=>location.reload()}>Retry</button></p>}
     {screen==="create" || selected ? <button className="ad-back" onClick={()=>navigate()}><ArrowLeft/> Dashboard</button> : null}
-    {screen==="create" ? <CreateOptions select={()=>show("create")}/> : selected ? <AuctionDesk key={screen} tab={tab}/> :
+    {screen==="create" ? <CreateOptions select={v=>{setIPL(v);show("create")}}/> : selected ? <AuctionDesk key={screen} tab={tab}/> :
       <>
         <h1>Welcome, <span>{user.name}</span></h1>
         <p className="ad-sub">{user.email}</p>
@@ -197,15 +208,15 @@ function Workspace({user}:{user:AdminUser}){
         </> : <>
           <PanelTitle title="Auctions" count={all.length}><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
           {all.map(r=><button className="ad-auction ad-green ad-line" key={r.settings.id} onClick={()=>navigate(r.settings.id)}>
-            <img className="ad-psl" src="/hammerdown/psl.png" alt="HBL PSL"/>
+            <img className="ad-psl" src={leagueLogo(r.settings)} alt={r.settings.season}/>
             <span className="ad-grow"><strong>{r.settings.name}</strong>
-              <span className="ad-wrap"><Badge>{r===shared?app.auctionStatus:"Draft"}</Badge><CalendarDays/>{stamp(r.settings.scheduledStartTime)}<Badge>PKR</Badge></span>
+              <span className="ad-wrap"><Badge>{r===shared?app.auctionStatus:"Draft"}</Badge><CalendarDays/>{stamp(r.settings.scheduledStartTime)}<Badge>{currency(r.settings)}</Badge></span>
             </span><Stack items={r.franchises}/>{r.franchises.length} teams <ArrowRight/>
           </button>)}
         </>}
       </>}
     {popup && <>
-      {(popup.kind==="create"||popup.kind==="edit") && <EditAuction room={selected} save={edit} remove={selected?()=>show("delete"):undefined}/>}
+      {(popup.kind==="create"||popup.kind==="edit") && <EditAuction ipl={selected?isIPL(selected.settings):ipl} room={selected} save={edit} remove={selected?()=>show("delete"):undefined}/>}
       {popup.kind==="delete" && selected && <ModalBox title="Delete auction"><p>{active&&running?"Finish the live auction before deleting it.":active?"Delete “"+room.settings.name+"” for everyone? This clears the player list, results and auction setup. Team accounts will be kept.":"Delete “"+room.settings.name+"” and its setup from this browser?"}</p>
         <Actions label="Delete auction" disabled={busy||(active&&(running||!app.isCloudConnected))} onSave={async()=>{
  if(active){

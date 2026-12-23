@@ -8,6 +8,7 @@ import {
   useMotionPreference,
   usePreference,
 } from "@/components/HammerdownFrame";
+import { stadiumSurface } from "@/lib/stadiumSurface";
 import { useAuction } from "@/context/AuctionContext";
 import { getSupabase } from "@/lib/supabase";
 import "../admin/admin.css";
@@ -99,11 +100,12 @@ export default function Account() {
   return (
     <div
       className="hd ad"
+      style={stadiumSurface(app.role === "team_owner" ? app.activeFranchise : undefined)}
       data-theme={bright ? "bright" : "dark"}
       data-motion={moving ? "on" : "off"}
     >
       <SurfaceMotion />
-      <AccountBar home={home} />
+      <AccountBar />
       <main className="ad-main">
         <div className="hd-settings">
           <button className="ad-back" onClick={home}>

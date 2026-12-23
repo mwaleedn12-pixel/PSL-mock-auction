@@ -1,3 +1,4 @@
+import { palette } from "@/data/initialFranchises";
 import type { CSSProperties } from "react";
 import { ArrowRight, BookCopy, Check, FileKey, FileSpreadsheet, Gavel, LayoutGrid, Mail, Pencil, Signal, Trophy, UserRound, UsersRound, Zap, type LucideIcon } from "lucide-react";
 import type { Franchise } from "@/types/auction";
@@ -13,14 +14,11 @@ type LandingProps = {
 };
 
 const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "support.hammerdown@gmail.com";
-const crestColors = [
-  ["iu", "#ff655e"], ["kk", "#65a9ff"], ["lq", "#bae83b"], ["ms", "#58dba0"],
-  ["pz", "#f5cb37"], ["qg", "#ba9aff"], ["hhk", "#dfb86e"], ["raw", "#a8ff2c"],
-];
+const crestColors = Object.entries(palette).map(([id, [color]]) => [id, color]);
 
 type Item = [LucideIcon, string, string];
 const steps: Item[] = [
-  [UserRound, "Sign up free", "Create an auction with the HBL PSL teams."],
+  [UserRound, "Sign up free", "Start a PSL or IPL mock auction."],
   [FileSpreadsheet, "Set it up", "Players from a catalogue with their photos, or from Excel. Base prices, squad rules and retentions. The setup guide shows every step."],
   [UsersRound, "Invite owners", "One owner per team, invited by private link. They see the players, the rules and their squad before the start."],
   [Gavel, "Go live", "The room on the big screen, owners bidding from their phones, every bid, sale and purse updates for everyone at once."],
@@ -62,7 +60,7 @@ function EmailCard() {
     </>
   );
   return contactEmail
-    ? <a className="hd-email" href={"mailto:" + contactEmail}>{card}</a>
+    ? <a className="hd-email" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(contactEmail)}`} target="_blank" rel="noopener noreferrer">{card}</a>
     : <div className="hd-email">{card}</div>;
 }
 
@@ -78,7 +76,7 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
           <button className="hd-cta" onClick={onSignUp}>Sign up free <ArrowRight size={17} /></button>
           <ul className="hd-promises">
             <li><Check size={15} /> Free to use</li>
-            <li><button onClick={onJoinTeam} title="Join as team owner"><Check size={15} /> Built for the HBL PSL</button></li>
+            <li><button onClick={onJoinTeam} title="Join as team owner"><Check size={15} /> PSL and IPL auctions</button></li>
             <li><button onClick={onWatchLive} title="Watch live as spectator"><Check size={15} /> Any phone, live</button></li>
           </ul>
         </div>
@@ -88,7 +86,7 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
       <section className="hd-league">
         <div data-reveal="0">
           <span className="hd-plate"><img src="/hammerdown/psl.png" alt="HBL PSL" /></span>
-          <span className="hd-eyebrow">Own the Game.</span><h2>Built for the HBL PSL</h2>
+          <span className="hd-eyebrow">Own the Game.</span><h2>Pick your league</h2>
           <p>All eight teams with their crests and colours, ready in every auction. More leagues are on the way.</p>
         </div>
         <ul className="hd-crests">
@@ -127,7 +125,7 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
         <Highlights items={features} />
       </section>
       <section className="hd-feedback">
-        <span className="hd-eyebrow">Every Bid. Every Battle.</span><h2>Featured reviews</h2>
+        <span className="hd-eyebrow">Every Bid. Every Battle.</span><h2>Latest reviews</h2>
         <Reviews />
         <InfoLink type="Reviews">See all reviews <ArrowRight size={14} /></InfoLink>
       </section>

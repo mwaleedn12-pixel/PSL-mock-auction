@@ -1,5 +1,6 @@
 "use client";
 
+import { CountryFlag, playerColors } from "./PlayerIdentity";
 import React from "react";
 import { Player } from "@/types/auction";
 import { formatPKR } from "@/lib/rules";
@@ -9,8 +10,6 @@ import {
   ExternalLink,
   Shield,
   Award,
-  Globe,
-  UserCheck,
   TrendingUp,
   Activity,
   Flame,
@@ -73,6 +72,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
       <div
+        style={{ ...playerColors(player), backgroundImage: "linear-gradient(130deg,color-mix(in srgb,var(--tone) 15%,transparent),transparent 58%,color-mix(in srgb,var(--second) 12%,transparent))" }}
         className="relative w-full max-w-2xl bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -122,11 +122,11 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs">
                 {player.isOverseas ? (
                   <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-bold">
-                    <Globe className="w-3.5 h-3.5 text-blue-600" /> Overseas ({player.nationality})
+                    <CountryFlag player={player} /> Overseas ({player.nationality})
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                    <UserCheck className="w-3.5 h-3.5 text-emerald-600" /> Pakistan (Domestic)
+                    <CountryFlag player={player} /> Pakistan (Domestic)
                   </span>
                 )}
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-medium">

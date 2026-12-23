@@ -1,4 +1,15 @@
-import { Fragment, useState } from "react";
+import {
+  DealCard,
+  TradeSide,
+  dealIds,
+  heldPlayers,
+  previewDeal,
+  signingPrice,
+  tradePool,
+  tradePrice,
+} from "./DealPlayers";
+import { playerColors } from "@/components/PlayerIdentity";
+import { useState } from "react";
 import {
   ArrowRightLeft,
   Download,
@@ -11,6 +22,7 @@ import type { Franchise, Player, TradeOffer } from "@/types/auction";
 import { useAuction } from "@/context/AuctionContext";
 import { fetchRemoteAuctionState } from "@/lib/supabase";
 import {
+  leagueMoney,
   acquired,
   code,
   colors,
@@ -107,6 +119,7 @@ function Quota({
   );
 }
 function Signings() {
+  const money = leagueMoney(useDesk().room.settings);
   const {
     room: { settings: s, franchises, players },
     locked,
@@ -219,7 +232,8 @@ function Signings() {
                 {pool.map((p) => (
                   <button
                     key={p.id}
-                    className="ad-pick ad-line"
+                    className="ad-pick ad-line hd-player-card hd-sweep"
+                    style={playerColors(p)}
                     disabled={!editable || t.id !== mine || p.tradedIn}
                     onClick={() => show("sign", { team: t, player: p })}
                   >
@@ -256,6 +270,7 @@ function Signings() {
 }
 
 function Squads() {
+  const money = leagueMoney(useDesk().room.settings);
   const {
     room: { settings: s, franchises, players },
   } = useDesk();
@@ -331,7 +346,11 @@ function Squads() {
           </div>
         ) : (
           pool.map((p) => (
-            <div className="ad-row ad-line" key={p.id}>
+            <div
+              className="ad-row ad-line hd-sweep hd-player-card"
+              style={playerColors(p)}
+              key={p.id}
+            >
               <Photo p={p} />
               <div className="ad-grow">
                 {p.name}
@@ -419,7 +438,11 @@ function Elevens() {
                 </p>
               ) : (
                 pool.map((p, i) => (
-                  <div className="ad-line ad-row" key={p.id}>
+                  <div
+                    className="ad-line ad-row hd-player-card hd-sweep"
+                    style={playerColors(p)}
+                    key={p.id}
+                  >
                     {i + 1}
                     <Photo p={p} />
                     {p.name}
@@ -469,6 +492,7 @@ function useCommand() {
 }
 
 export function Trades() {
+  const money = leagueMoney(useDesk().room.settings);
   const {
     room: { players, tradeOffers, settings, franchises },
     show,
@@ -545,15 +569,21 @@ export function Trades() {
       {list.map((t) => {
         const a = franchises.find((f) => f.id === t.fromFranchiseId),
           b = franchises.find((f) => f.id === t.toFranchiseId);
-        const give = players.find((p) => p.id === t.offeredPlayerId),
-          take = players.find((p) => p.id === t.requestedPlayerId);
+        const give = players.filter((p) => dealIds(t).includes(p.id)),
+          take = players.filter((p) => dealIds(t, false).includes(p.id));
         const confirmed = ["accepted", "approved_by_admin"].includes(t.status);
         const summary =
-          [give?.name, t.offeredCash ? money(t.offeredCash) : ""]
+          [
+            ...give.map((p) => p.name),
+            t.offeredCash ? money(t.offeredCash) : "",
+          ]
             .filter(Boolean)
             .join(" + ") +
           " ↔ " +
-          [take?.name, t.requestedCash ? money(t.requestedCash) : ""]
+          [
+            ...take.map((p) => p.name),
+            t.requestedCash ? money(t.requestedCash) : "",
+          ]
             .filter(Boolean)
             .join(" + ");
         return (
@@ -572,41 +602,39 @@ export function Trades() {
               </Badge>
             </div>
             <div className="ad-wrap">
-              <div className="hd-swap">
-                <div className="ad-themed ad-line" style={a && colors(a)}>
-                  {give && <Photo p={give} />}
-                  <div>
-                    <small>{a && teamName(a)} gives</small>
-                    <strong>
-                      {[give?.name, t.offeredCash ? money(t.offeredCash) : ""]
-                        .filter(Boolean)
-                        .join(" + ")}
-                    </strong>
-                  </div>
-                </div>
-                <ArrowRightLeft />
-                <div className="ad-themed ad-line" style={b && colors(b)}>
-                  {take && <Photo p={take} />}
-                  <div>
-                    <small>{b && teamName(b)} gives</small>
-                    <strong>
-                      {[
-                        take?.name,
-                        t.requestedCash ? money(t.requestedCash) : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" + ")}
-                    </strong>
-                  </div>
-                </div>
+              <div className="hd-transfer-grid ad-grow">
+                {[a, b].map(
+                  (f, i) =>
+                    f && (
+                      <div key={f.id}>
+                        <small>{teamName(f)} gives</small>
+                        {(i ? take : give).map((p) => (
+                          <DealCard
+                            key={p.id}
+                            p={p}
+                            team={f}
+                            price={tradePrice(p)}
+                            label={
+                              p.soldToFranchiseId
+                                ? "Signing price"
+                                : "Last season"
+                            }
+                          />
+                        ))}
+                        {Boolean(i ? t.requestedCash : t.offeredCash) && (
+                          <b>{money((i ? t.requestedCash : t.offeredCash)!)}</b>
+                        )}
+                      </div>
+                    ),
+                )}
               </div>
               <span className="ad-grow" />
-              {confirmed && a && b && (give || take) && (
+              {confirmed && a && b && (give.length || take.length) && (
                 <button
                   className="ad-btn"
                   onClick={async () => {
                     const { downloadTrade } = await import("./downloads");
-                    await downloadTrade(a, b, t, give, take);
+                    await downloadTrade(a, b, t, give, take, settings);
                   }}
                 >
                   Download picture
@@ -659,6 +687,7 @@ export function Trades() {
 }
 
 function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
+  const money = leagueMoney(useDesk().room.settings);
   const {
     room: { franchises, players, settings },
   } = useDesk();
@@ -673,8 +702,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
           ? 2
           : 0,
   );
-  const [give, offer] = useState(trade?.offeredPlayerId || "");
-  const [take, request] = useState(trade?.requestedPlayerId || "");
+  const [give, offer] = useState(dealIds(trade));
+  const [take, request] = useState(dealIds(trade, false));
   const [cash, amount] = useState(
     trade?.offeredCash || trade?.requestedCash || 0,
   );
@@ -682,74 +711,39 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
   const other = franchises.find((f) => f.id === partner);
   const mineGives = mode !== 1 || reverse;
   const partnerGives = mode !== 1 || !reverse;
-  const myPlayer = players.find(
-    (p) => p.id === give && p.soldToFranchiseId === team.id,
-  );
-  const theirPlayer = players.find(
-    (p) => p.id === take && p.soldToFranchiseId === partner,
-  );
-  const delta =
-    (mineGives && myPlayer ? cost(myPlayer) : 0) -
-    (partnerGives && theirPlayer ? cost(theirPlayer) : 0) +
-    (mode ? (reverse ? cash : -cash) : 0);
-  const nextPurse = (side: Franchise, out?: Player, inc?: Player) => {
-    const paid = (p: Player) =>
-      p.status === "direct_signing" && !p.additionalSigning;
-    const pool = roster(players, side);
-    const before = pool.some(paid);
-    const after =
-      pool.some((p) => p !== out && paid(p)) || (!!inc && paid(inc));
-    return (
-      side.remainingPurse +
-      (side === team ? delta : -delta) +
-      (Number(after) - Number(before)) * limits(settings).bonus
-    );
-  };
-  const left = nextPurse(
-    team,
-    mineGives ? myPlayer : undefined,
-    partnerGives ? theirPlayer : undefined,
-  );
-  const right = other
-    ? nextPurse(
-        other,
-        partnerGives ? theirPlayer : undefined,
-        mineGives ? myPlayer : undefined,
-      )
-    : 0;
-  const pick = (id: string, value: string, set: (id: string) => void) => (
-    <select
-      aria-label={"Player for " + id}
-      value={value}
-      onChange={(e) => set(e.target.value)}
-    >
-      <option value="">Add player for {id.toUpperCase()}</option>
-      {players
-        .filter((p) => p.soldToFranchiseId === id)
-        .map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name} · {money(cost(p))}
-          </option>
-        ))}
-    </select>
-  );
+  const held = heldPlayers(useDesk().room.tradeOffers, trade?.id);
+  const mine = tradePool(players, team, settings, held);
+  const theirs = other ? tradePool(players, other, settings, held) : [];
+  const selected = (pool: typeof mine, ids: string[]) =>
+    pool.filter((c) => !c.reason && ids.includes(c.p.id)).map((c) => c.p);
+  const outgoing = mineGives ? selected(mine, give) : [];
+  const incoming = partnerGives ? selected(theirs, take) : [];
+  const change = mode ? (reverse ? cash : -cash) : 0;
+  const previews = other
+    ? [
+        previewDeal(players, team, outgoing, incoming, change, settings),
+        previewDeal(players, other, incoming, outgoing, -change, settings),
+      ]
+    : [];
+  const exceeds = previews.some((p) => p.invalid);
   return (
     <ModalBox wide title={trade ? "Change trade" : "Record a trade"}>
-      <div className="ad-wrap hd-trade-partners">
-        <Crest team={team} />
-        {teamName(team)}
-        <ArrowRightLeft />
-        {other ? (
-          <>
-            <Crest team={other} />
-            {teamName(other)}
-          </>
-        ) : (
-          "Choose a partner"
-        )}
+      <strong>Offering team</strong>
+      <div className="hd-partners">
+        {franchises.map((f) => (
+          <button
+            key={f.id}
+            style={colors(f)}
+            disabled
+            aria-pressed={team.id === f.id}
+          >
+            <Crest team={f} />
+            {code(f)}
+          </button>
+        ))}
       </div>
-      <strong>Partner franchise</strong>
-      <div className="ad-picker">
+      <strong>{teamName(team)} · select partner</strong>
+      <div className="hd-partners">
         {franchises
           .filter((f) => f.id !== team.id)
           .map((f) => (
@@ -759,7 +753,7 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
               aria-pressed={partner === f.id}
               onClick={() => {
                 choose(f.id);
-                request("");
+                request([]);
               }}
             >
               <Crest team={f} />
@@ -774,15 +768,31 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
         </small>
       )}
       <strong>What kind of trade?</strong>
-      <div className="ad-tabs hd-trade-types">
+      <div className="hd-kinds hd-deals">
         {["Player for player", "Player for cash", "Player + cash"].map(
           (text, i) => (
             <button
               key={i}
+              className="hd-choice"
+              style={
+                {
+                  "--accent": ["#5cc7ff", "#44e4b4", "#5cdeed"][i],
+                } as React.CSSProperties
+              }
               aria-pressed={i === mode}
               onClick={() => switchMode(i)}
             >
-              {text}
+              <span>{["🔄", "💰", "🔄 💰"][i]}</span>
+              <strong>{text}</strong>
+              <small>
+                {
+                  [
+                    "Exchange players without a fee.",
+                    "Pay the other team to sign its players.",
+                    "Swap players and include a cash payment.",
+                  ][i]
+                }
+              </small>
             </button>
           ),
         )}
@@ -791,83 +801,117 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
         <>
           {mode !== 0 && (
             <>
-              <strong>Who pays the cash?</strong>
+              <strong>
+                {mode === 1
+                  ? "Which side receives players?"
+                  : "Which side pays the fee?"}
+              </strong>
               <div className="ad-tabs">
                 <button
                   aria-pressed={!reverse}
                   onClick={() => payFromPartner(false)}
                 >
-                  {teamName(team)} pays
+                  <Crest team={team} /> {teamName(team)} {mode === 2 && "pays"}
                 </button>
                 <button
                   aria-pressed={reverse}
                   onClick={() => payFromPartner(true)}
                 >
-                  {teamName(other)} pays
+                  <Crest team={other} /> {teamName(other)}{" "}
+                  {mode === 2 && "pays"}
                 </button>
               </div>
             </>
           )}
-          <div className="hd-swap">
-            {[team, other].map((side, i) => (
-              <Fragment key={side.id}>
-                {i === 1 && <ArrowRightLeft />}
-                <div className="ad-themed ad-field" style={colors(side)}>
-                  <strong className="ad-line">
-                    <Crest team={side} />
-                    {teamName(side)} gives
+          <div className="hd-transfer-grid">
+            {partnerGives && (
+              <TradeSide
+                key={partner}
+                from={other}
+                to={team}
+                choices={theirs}
+                picked={take}
+                set={request}
+              />
+            )}
+            {mineGives && (
+              <TradeSide
+                key={team.id}
+                from={team}
+                to={other}
+                choices={mine}
+                picked={give}
+                set={offer}
+              />
+            )}
+            {mode === 1 && (
+              <div
+                className="ad-inset ad-themed"
+                style={colors(reverse ? team : other)}
+              >
+                <div className="ad-line">
+                  <Crest team={reverse ? team : other} />
+                  <strong>
+                    {teamName(reverse ? team : other)} receives cash
                   </strong>
-                  {(i === 0 ? mineGives : partnerGives) ? (
-                    i === 0 ? (
-                      pick(side.id, give, offer)
-                    ) : (
-                      pick(side.id, take, request)
-                    )
-                  ) : (
-                    <span>Cash only</span>
-                  )}
                 </div>
-              </Fragment>
-            ))}
+                <Amount
+                  label={teamName(reverse ? other : team) + " pays"}
+                  value={cash}
+                  set={amount}
+                />
+              </div>
+            )}
           </div>
-          {mode !== 0 && (
+          {mode === 2 && (
             <Amount
-              label={"Amount paid by " + teamName(reverse ? other : team)}
+              label={
+                teamName(reverse ? other : team) +
+                " pays " +
+                teamName(reverse ? team : other)
+              }
               value={cash}
               set={amount}
             />
           )}
           <strong>What changes</strong>
-          <div className="ad-duo">
-            {[team, other].map((side, i) => (
-              <div className="ad-inset" key={side.id} style={colors(side)}>
-                <strong>{teamName(side)}</strong>
+          <div className="hd-transfer-grid">
+            {previews.map(({ team: side, left, used, next, invalid }) => (
+              <div
+                key={side.id}
+                className="ad-inset ad-themed"
+                style={colors(side)}
+              >
+                <div className="ad-line">
+                  <Crest team={side} />
+                  <strong>{teamName(side)}</strong>
+                </div>
                 <small>
-                  Budget left · {money(side.remainingPurse)} →{" "}
-                  {money(i ? right : left)}
+                  Budget left · {money(side.remainingPurse)} → {money(left)}
                 </small>
                 <small>
-                  Squad · {side.squadCount} →{" "}
-                  {side.squadCount +
-                    (Number(partnerGives) - Number(mineGives)) * (i ? -1 : 1)}
+                  Retentions · {used} → {next} of {limits(settings).retained}
                 </small>
+                {invalid && (
+                  <p role="alert">
+                    This trade exceeds the budget or squad limits.
+                  </p>
+                )}
               </div>
             ))}
           </div>
-          {(left < 0 || right < 0) && (
-            <p role="alert">This deal exceeds the available budget.</p>
-          )}
         </>
       )}
       <Actions
         disabled={
           busy ||
           !other ||
-          (partnerGives && !theirPlayer) ||
-          (mineGives && !myPlayer) ||
-          (mode !== 0 && cash <= 0) ||
-          left < 0 ||
-          right < 0
+          exceeds ||
+          (partnerGives &&
+            (!incoming.length || incoming.length !== take.length)) ||
+          (mineGives &&
+            (!outgoing.length || outgoing.length !== give.length)) ||
+          (mode !== 0 && cash <= 0)
         }
         label="Send trade offer"
         onSave={() =>
@@ -875,8 +919,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
             op: "offer",
             replace: trade?.id,
             team: partner,
-            give: mineGives ? give : "",
-            take: partnerGives ? take : "",
+            giveIds: outgoing.map((p) => p.id),
+            takeIds: incoming.map((p) => p.id),
             cash: mode && !reverse ? cash : 0,
             requestedCash: mode && reverse ? cash : 0,
           })
@@ -886,12 +930,27 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
   );
 }
 
+export function signingPool(
+  players: Player[],
+  teamId: string,
+  retained: boolean,
+) {
+  return players.filter(
+    (p) =>
+      p.status === "upcoming" &&
+      !p.soldToFranchiseId &&
+      (!retained || p.previousFranchiseId === teamId),
+  );
+}
+
 function SignForm({ team, player }: { team: Franchise; player?: Player }) {
+  const money = leagueMoney(useDesk().room.settings);
   const {
-    room: { players, settings },
-    save,
-    changeTab,
+    room: { players, settings, tradeOffers },
+    show,
   } = useDesk();
+  const [chosen, chooseType] = useState(!!player);
+  const held = heldPlayers(tradeOffers);
   const l = limits(settings);
   const [id, select] = useState(player?.id || "");
   const [price, setPrice] = useState(player?.soldPrice || 0);
@@ -901,81 +960,215 @@ function SignForm({ team, player }: { team: Franchise; player?: Player }) {
   const [query, search] = useState("");
   const [remove, confirm] = useState(false);
   const { run, busy } = useCommand();
-  const apply = (undo = false) =>
-    run({
+  const [visible, showCount] = useState(36);
+  const eligible = signingPool(players, team.id, kind === 0);
+  const choices = eligible.filter((p) =>
+    (p.name + " " + p.nationality)
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const selected = player ?? eligible.find((p) => p.id === id);
+  const group = (p: Player) =>
+    p.additionalSigning ? 2 : p.status === "direct_signing" ? 1 : 0;
+  const used = roster(players, team).filter((p) => p.id !== player?.id);
+  const counts = [0, 1, 2].map(
+    (i) => used.filter((p) => group(p) === i).length,
+  );
+  const slots = [l.retained, l.direct - l.extra, l.extra];
+  const valid =
+    chosen &&
+    counts[kind] < slots[kind] &&
+    used.length < l.total &&
+    !!selected &&
+    !held.has(id) &&
+    (kind !== 0 || selected.previousFranchiseId === team.id);
+  function pick(p: Player) {
+    select(p.id);
+    setPrice(signingPrice(p, kind));
+    search("");
+    chooseType(true);
+  }
+  function changeKind(next: number) {
+    chooseType(true);
+    showCount(36);
+    setKind(next);
+    confirm(false);
+    if (!player && next === 0) search("");
+    if (!player && next === 0 && selected?.previousFranchiseId !== team.id) {
+      select("");
+      setPrice(0);
+    } else if (selected) {
+      setPrice(signingPrice(selected, next));
+    }
+  }
+  const apply = (undo = false) => {
+    if (!undo && !valid) return;
+    return run({
       op: undo ? "remove" : "sign",
       player: id,
       price,
       kind: ["retained", "direct", "extra"][kind],
     });
+  };
   return (
     <ModalBox title={player ? "Edit signing" : "Add signing"}>
-      <div className="ad-line ad-inset" style={colors(team)}>
+      <div className="ad-line ad-inset ad-themed" style={colors(team)}>
         <Crest team={team} />
-        <h3>{teamName(team)}</h3>
+        <div>
+          <h3>{teamName(team)}</h3>
+          <small>{code(team)}</small>
+        </div>
       </div>
-      {!player && (
-        <input
-          type="search"
-          placeholder="Search players"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-      )}
-      <select
-        aria-label="Player"
-        disabled={!!player}
-        value={id}
-        onChange={(e) => {
-          select(e.target.value);
-          setPrice(
-            players.find((p) => p.id === e.target.value)?.basePrice || 0,
+      <strong>Choose a signing type</strong>
+      <div className="hd-kinds">
+        {[0, 3, 1, 2].map((i) => {
+          const trade = i === 3;
+          const full =
+            !trade && (counts[i] >= slots[i] || used.length >= l.total);
+          return (
+            <button
+              className="hd-choice"
+              key={i}
+              aria-pressed={chosen && kind === i}
+              disabled={
+                trade
+                  ? !!player || settings.allowTradesBeforeAuction === false
+                  : full ||
+                    (i === 0 &&
+                      !!player &&
+                      player.previousFranchiseId !== team.id)
+              }
+              onClick={() => (trade ? show("trade") : changeKind(i))}
+            >
+              <span>{["🔒", "✍️", "💰", "🔄"][i]}</span>
+              <strong>
+                {
+                  [
+                    "Retained",
+                    "Purse-paid direct signing",
+                    "Additional direct signing",
+                    "Traded",
+                  ][i]
+                }
+              </strong>
+              <small>
+                {trade
+                  ? "Uses a retention slot"
+                  : full
+                    ? "All slots filled"
+                    : counts[i] + " of " + slots[i] + " used"}
+              </small>
+            </button>
           );
-        }}
-      >
-        <option value="">Choose a player</option>
-        {players
-          .filter(
-            (p) =>
-              p.id === id ||
-              (p.status === "upcoming" &&
-                p.name.toLowerCase().includes(query.toLowerCase())),
-          )
-          .map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} · {p.nationality}
-            </option>
-          ))}
-      </select>
-      <strong>How did the player join?</strong>
-      {[
-        "Retained",
-        "Purse-paid direct signing",
-        "Additional direct signing",
-      ].map((name, i) => (
-        <label key={name} className="ad-inset ad-line">
-          <input
-            type="radio"
-            name="sign-type"
-            checked={kind === i}
-            onChange={() => setKind(i)}
-          />
-          {name}
-          <Badge>{[l.retained, l.direct - l.extra, l.extra][i]} per team</Badge>
-        </label>
-      ))}
-      {!player && settings.allowTradesBeforeAuction !== false && (
-        <button className="ad-btn" onClick={() => changeTab("Trades")}>
-          Trade with another team →
-        </button>
-      )}
-      {kind < 2 && (
-        <Amount key={id} label="Signing price" value={price} set={setPrice} />
+        })}
+      </div>
+      {chosen && (
+        <>
+          {!player && (
+            <>
+              <strong>Choose a player</strong>
+              <input
+                type="search"
+                placeholder="Find by name or country"
+                value={query}
+                onChange={(e) => {
+                  search(e.target.value);
+                  showCount(36);
+                }}
+              />
+              {kind === 0 && (
+                <small>WITH {teamName(team).toUpperCase()} LAST SEASON</small>
+              )}
+              <div className="hd-player-choices">
+                {choices
+                  .sort(
+                    (a, b) =>
+                      Number(b.id === id) - Number(a.id === id) ||
+                      a.name.localeCompare(b.name),
+                  )
+                  .slice(0, visible)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      disabled={held.has(p.id)}
+                      aria-pressed={p.id === id}
+                      onClick={() => pick(p)}
+                    >
+                      <DealCard
+                        p={p}
+                        team={team}
+                        price={signingPrice(p, kind)}
+                        label={
+                          held.has(p.id)
+                            ? "Pending trade"
+                            : kind === 0 && p.lastPSLPrice
+                              ? "Last season"
+                              : kind === 2
+                                ? "Additional"
+                                : "Base"
+                        }
+                      >
+                        {p.id === id && <span>✓</span>}
+                      </DealCard>
+                    </button>
+                  ))}
+                {visible < choices.length && (
+                  <button
+                    className="ad-btn"
+                    onClick={() => showCount((n) => n + 36)}
+                  >
+                    Show more · {choices.length - visible} remaining
+                  </button>
+                )}
+                {!choices.length && <small>No eligible players found.</small>}
+              </div>
+            </>
+          )}
+          {player && (
+            <DealCard
+              p={player}
+              team={team}
+              price={signingPrice(player, kind)}
+              label={kind === 0 ? "Last season" : "Base"}
+            />
+          )}
+          {kind < 2 && (
+            <Amount
+              key={id + ":" + kind}
+              label="Signing price"
+              value={price}
+              set={setPrice}
+            />
+          )}
+          {selected && price >= 0 && (
+            <small>
+              Budget left ·{" "}
+              {money(
+                team.remainingPurse +
+                  (player ? cost(player) : 0) -
+                  price +
+                  (Number(kind === 1) -
+                    Number(
+                      player?.status === "direct_signing" &&
+                        !player.additionalSigning,
+                    )) *
+                    (roster(players, team).some(
+                      (p) =>
+                        p.id !== id &&
+                        p.status === "direct_signing" &&
+                        !p.additionalSigning,
+                    )
+                      ? 0
+                      : l.bonus),
+              )}
+            </small>
+          )}
+        </>
       )}
       <Actions
         label={player ? "Save changes" : "Add signing"}
         onSave={() => apply()}
-        disabled={busy || !id || (kind < 2 && price <= 0)}
+        disabled={busy || !valid || (kind < 2 && price <= 0)}
       >
         {player && (
           <button

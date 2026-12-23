@@ -3,15 +3,16 @@
 import React from "react";
 import { usePathname } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
+import { stadiumSurface } from "@/lib/stadiumSurface";
 import { Navbar } from "./Navbar";
 
 export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { themeMode, authIssue, logoutToSpectator } = useAuction();
+  const { role, activeFranchise, themeMode, authIssue, logoutToSpectator } = useAuction();
   const pathname = usePathname();
   const isDark = themeMode === "broadcast_dark";
 
   // Landing page gets fullscreen treatment — no navbar/footer
-  const isLandingPage = pathname === "/" || pathname === "/admin" || pathname === "/auction" || pathname === "/join" || pathname === "/account";
+  const isLandingPage = pathname === "/" || pathname === "/admin" || pathname === "/auction" || pathname === "/join" || pathname === "/account" || pathname === "/reset-password";
 
   if(authIssue && pathname!=="/reset-password")return <main className="min-h-screen bg-slate-950 text-white grid place-items-center">
     <div role="alert" className="p-8 rounded-2xl bg-slate-900">{authIssue}
@@ -28,10 +29,7 @@ export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ ch
         isDark ? "bg-[#070b14] text-slate-100" : "bg-slate-50 text-slate-900"
       }`}
       style={{
-        backgroundImage: isDark
-          ? "radial-gradient(at 0% 0%, rgba(0, 168, 89, 0.15) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.12) 0px, transparent 50%), radial-gradient(at 50% 100%, rgba(0, 168, 89, 0.1) 0px, transparent 60%)"
-          : "radial-gradient(at 0% 0%, rgba(0, 168, 89, 0.08) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.06) 0px, transparent 50%), radial-gradient(at 50% 100%, rgba(0, 168, 89, 0.05) 0px, transparent 60%)",
-        backgroundAttachment: "fixed",
+        ...stadiumSurface(role === "team_owner" ? activeFranchise : undefined),
       }}
     >
       <Navbar />

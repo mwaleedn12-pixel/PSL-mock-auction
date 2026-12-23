@@ -305,7 +305,11 @@
 .hd-reviews strong { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .hd-reviews strong span { width: 36px; height: 36px; border-radius: 50%; background: var(--wash); display: grid; place-items: center; color: var(--link); }
 .hd-reviews article div { color: #edae22; margin: 10px 0; letter-spacing: 2px; }
-.hd-reviews p { font-size: 16px; line-height: 1.55; color: var(--muted); }
+.hd-dialog .hd-reviews { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+.hd-dialog nav[aria-label="Review pages"] { display:flex;align-items:center;justify-content:space-between;margin-top:18px; }
+.hd-reviews strong { overflow-wrap:anywhere; }
+.hd-reviews strong span { flex:none; }
+.hd-reviews p { white-space:pre-wrap;font-size: 16px; line-height: 1.55; color: var(--muted); }
 .hd-feedback > .hd-info { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; min-height: 44px; margin-top: 14px; color: var(--link); }
 .hd-info:hover { text-decoration: underline; }
 .hd-dialog {
@@ -638,12 +642,12 @@
 .hd .hd-eyebrow{letter-spacing:.15em;text-transform:uppercase}
 .hd-home section>.hd-eyebrow,.hd-league div>.hd-eyebrow{display:block;margin:0 0 12px}
 @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
- .hd[data-motion=on] [data-lit]:not(.ad-btn,.ad-auction,.ad-banner,.ad-preset,.hd-cta,.ad-dialog,[aria-pressed=true],.ad-team,.ad-field,.hd-field>div){
+ .hd[data-motion=on] [data-lit]:not(.ad-btn,.ad-auction,.ad-banner,.ad-preset,.hd-cta,.ad-dialog,[aria-pressed=true],.ad-team,.ad-field,.hd-field>div,.pitch-center,.hd-sweep){
  background-image:radial-gradient(230px circle at var(--px) var(--py),#6aafff24,transparent 95%);
  border-color:color-mix(in srgb,var(--tone,var(--link)) 56%,transparent);
  }
  .hd[data-motion=on] :is(.hd-brand svg,.ad-face img,.ad-row,.ad-history,.ad-inset,.ad-rule,.ad-task,.ad-menu>*,.hd-stars button,.ad-tabs button,.ad-account summary,.ad-account summary>svg,.hd-standing,.hd-plate,.hd-theme button,.ad-crest img){transition:transform .25s cubic-bezier(.2,.8,.2,1),background-color .18s,border-color .18s,color .18s,box-shadow .25s}
- .hd[data-motion=on] .hd-brand:hover svg{transform:perspective(190px) rotateY(-18deg) rotate(-7deg) scale(1.08)}
+ .hd[data-motion=on] button.hd-brand:hover svg{transform:perspective(190px) rotateY(-18deg) rotate(-7deg) scale(1.08)}
  .hd[data-motion=on] :is(.ad-rule,.ad-task,.ad-row,.ad-inset,.hd-standing,.ad-history):hover{transform:translateY(-2px);box-shadow:0 9px 25px #02081818}
  .hd[data-motion=on] :is(.ad-row,.ad-player,.ad-team,.ad-task,.hd-standing):hover :is(.ad-face img,.ad-crest img){transform:scale(1.08) rotate(-3deg)}
  .hd[data-motion=on] :is(.ad-tabs,.ad-menu) :is(button,a):hover{transform:translateY(-1px)}

@@ -36,7 +36,7 @@ function Invitation({ team, code }: { team: string; code: string }) {
   return (
     <HammerdownFrame
       home={false}
-      onBack={() => router.push("/")}
+      onBack={mode === "login" ? () => router.push("/#home") : undefined}
       onSignIn={() => setMode("login")}
       onSignUp={() => setMode("signup")}
     >

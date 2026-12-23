@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "@/components/playerIdentity.css";
 import { AuctionProvider } from "@/context/AuctionContext";
 import { AuctionLayoutShell } from "@/components/AuctionLayoutShell";
 

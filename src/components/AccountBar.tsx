@@ -19,7 +19,22 @@ import { Brand, useMotionPreference, usePreference } from "./HammerdownFrame";
 import { useAuction } from "@/context/AuctionContext";
 import { getSupabase } from "@/lib/supabase";
 
-function Review({ close }: { close: () => void }) {
+let temporaryViewerKey: string | undefined;
+function viewerReviewKey() {
+  const key = "hammerdown.viewerReview";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+    return id;
+  } catch {
+    // A viewer with browser storage turned off can still submit a review.
+    return temporaryViewerKey ??= crypto.randomUUID();
+  }
+}
+
+function Review({ close, viewer }: { close: () => void; viewer: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [stars, rate] = useState(0),
     [hover, preview] = useState(0),
@@ -39,12 +54,21 @@ function Review({ close }: { close: () => void }) {
     try {
       const db = getSupabase();
       if (!db) throw Error("Reconnect to submit your review.");
-      const { error } = await db.rpc("psl_submit_review", {
-        rating: stars,
-        body: body.trim(),
-      });
+      const review = { rating: stars, body: body.trim() };
+      const { error } = viewer
+        ? await db.rpc("psl_submit_viewer_review", { ...review, viewer_key: viewerReviewKey() })
+        : await db.rpc("psl_submit_review", review);
       if (error) throw error;
       finish(true);
+      if ("BroadcastChannel" in window) {
+        try {
+          const channel = new BroadcastChannel("hammerdown-reviews");
+          channel.postMessage("saved");
+          channel.close();
+        } catch {
+          // Browsers that block cross-tab messages still refresh on focus.
+        }
+      }
     } catch {
       fail("Your review could not be saved. Please try again.");
     } finally {
@@ -70,7 +94,7 @@ function Review({ close }: { close: () => void }) {
           </button>
         </div>
         {done ? (
-          <p role="status">Thanks for sharing your feedback!</p>
+          <p role="status">Thanks! Your review is now on the homepage.</p>
         ) : (
           <>
             <p>Your feedback helps us improve the next auction.</p>
@@ -107,7 +131,7 @@ function Review({ close }: { close: () => void }) {
             </label>
             <small style={{ textAlign: "right" }}>{body.length}/500</small>
             <small>
-              Hammerdown may feature your first name and review on the homepage.
+              Your rating and review will appear on the homepage {viewer ? "as Viewer" : "with your first name"}. Please leave out private details.
             </small>
             {error && <p role="alert">{error}</p>}
             <div className="ad-line">
@@ -131,11 +155,9 @@ function Review({ close }: { close: () => void }) {
 }
 
 export function AccountBar({
-  home,
   children,
   room = false,
 }: {
-  home: () => void;
   children?: ReactNode;
   room?: boolean;
 }) {
@@ -178,7 +200,7 @@ export function AccountBar({
   return (
     <>
       <header className={room ? "ad-wrap room-bar" : "ad-bar ad-line"}>
-        <Brand onBack={home} />
+        <Brand />
         {children}
         <button
           className="ad-btn ad-square"
@@ -246,11 +268,6 @@ export function AccountBar({
                   </div>
                   <ChevronRight />
                 </Link>
-                <button onClick={() => open(true)}>
-                  <PencilLine />
-                  <span className="ad-grow">Write a review</span>
-                  <ChevronRight />
-                </button>
                 <button
                   className="hd-exit"
                   onClick={() => {
@@ -263,10 +280,15 @@ export function AccountBar({
                 </button>
               </>
             )}
+            <button onClick={() => open(true)}>
+              <PencilLine />
+              <span className="ad-grow">Write a review</span>
+              <ChevronRight />
+            </button>
           </div>
         </details>
       </header>
-      {review && <Review close={() => open(false)} />}
+      {review && <Review viewer={viewer} close={() => open(false)} />}
     </>
   );
 }

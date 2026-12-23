@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Asterisk, Moon, Sun, X } from "lucide-react";
+import { stadiumSurface } from "@/lib/stadiumSurface";
 import "./hammerdown.css";
 import { SurfaceMotion } from "./SurfaceMotion";
 import { getSupabase } from "@/lib/supabase";
@@ -7,7 +8,7 @@ import { getSupabase } from "@/lib/supabase";
 type FrameProps = {
   children: ReactNode;
   home: boolean;
-  onBack: () => void;
+  onBack?: () => void;
   onSignIn: () => void;
   onSignUp: () => void;
 };
@@ -40,8 +41,9 @@ export function usePreference(key: string, initial: boolean) {
 }
 
 export function Brand({ onBack }: Pick<FrameProps, "onBack">) {
+  const Tag = onBack ? "button" : "span";
   return (
-    <button className="hd-brand" onClick={onBack} aria-label="Hammerdown home">
+    <Tag className="hd-brand" onClick={onBack} aria-label={onBack ? "Hammerdown home" : undefined}>
       <svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
         <defs>
           <linearGradient id="steel" x1="0" x2="0.8" y1="0" y2="1">
@@ -71,7 +73,7 @@ export function Brand({ onBack }: Pick<FrameProps, "onBack">) {
       <span>
         <strong>Hammer</strong>down
       </span>
-    </button>
+    </Tag>
   );
 }
 
@@ -83,16 +85,20 @@ export function InfoLink({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         className="hd-info"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+        }}
       >
         {children}
       </button>
-      <dialog ref={dialog} className="hd-dialog" aria-label={type}>
+      <dialog ref={dialog} onClose={() => setOpen(false)} className="hd-dialog" aria-label={type}>
         <button
           type="button"
           className="hd-close"
@@ -123,40 +129,73 @@ export function InfoLink({
             theme and motion settings.
           </p>
         )}
-        {type === "Reviews" && <Reviews all />}
+        {type === "Reviews" && open && <Reviews all />}
       </dialog>
     </>
   );
 }
 
 export function Reviews({ all = false }: { all?: boolean }) {
-  const [items, set] = useState<
-    { name: string; rating: number; body: string }[]
-  >([]);
+  const [items, set] = useState<{ name: string; rating: number; body: string }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState(0);
+  const size = all ? 12 : 3;
+  const [more, setMore] = useState(false);
   useEffect(() => {
-    getSupabase()
-      ?.rpc("psl_featured_reviews")
-      .then(({ data }) => {
-        if (data) set(data);
-      });
-  }, []);
-  if (!items.length)
-    return (
-      <p>After your auction, choose Write a review in your account menu.</p>
-    );
+    const db = getSupabase();
+    if (!db) {
+      setFailed(true);
+      return;
+    }
+    let version = 0;
+    async function refresh() {
+      if (!db || document.hidden) return;
+      const current = ++version;
+      const { data, error } = await db.rpc("psl_featured_reviews")
+        .range(page * size, (page + 1) * size - (all ? 0 : 1));
+      if (current !== version) return;
+      setFailed(!!error);
+      if (!error && data) {
+        setMore(data.length > size);
+        set(data.slice(0, size));
+      }
+    }
+    void refresh();
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("hammerdown-reviews") : null;
+    if (channel) channel.onmessage = refresh;
+    // Refresh open homepages on other devices without exposing review tables.
+    const timer = window.setInterval(refresh, 20000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      version++;
+      channel?.close();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [page, size, all]);
+  if (failed && !items?.length) return <p>Reviews are temporarily unavailable.</p>;
+  if (!items) return <p role="status">Loading reviews…</p>;
+  if (!items.length && !page)
+    return <p>Choose Write a review in your auction room account menu to share your experience.</p>;
   return (
-    <div className="hd-reviews">
-      {items.slice(0, all ? 50 : 3).map(({ name, rating, body }, i) => (
-        <article key={i}>
-          <strong>
-            <span>{name[0]}</span>
-            {name}
-          </strong>
-          <div>{"★".repeat(rating) + "☆".repeat(5 - rating)}</div>
-          <p>{body}</p>
-        </article>
-      ))}
-    </div>
+    <>
+      <div className="hd-reviews">
+        {items.map(({ name, rating, body }, i) => (
+          <article key={i}>
+            <strong><span>{name[0]}</span>{name}</strong>
+            <div aria-label={rating + " out of 5 stars"}>{"★".repeat(rating) + "☆".repeat(5 - rating)}</div>
+            {body && <p>{body}</p>}
+          </article>
+        ))}
+      </div>
+      {all && (page > 0 || more) && (
+        <nav aria-label="Review pages">
+          <button className="hd-info" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
+          <span> Page {page + 1} </span>
+          <button className="hd-info" disabled={!more} onClick={() => setPage(page + 1)}>Next</button>
+        </nav>
+      )}
+    </>
   );
 }
 
@@ -202,6 +241,7 @@ export function HammerdownFrame({
   return (
     <div
       className={home ? "hd hd-home" : "hd hd-auth"}
+      style={stadiumSurface()}
       data-theme={bright ? "bright" : "dark"}
       data-motion={moving ? "on" : "off"}
     >
@@ -277,7 +317,7 @@ export function HammerdownFrame({
               <button onClick={onSignIn}>Sign in</button>
             </nav>
           )}
-          {home ? motionControl : <small>STRIKE. SIGN. DOMINATE.</small>}
+          {home ? motionControl : <small>THE GAME STARTS WITH YOU.</small>}
         </div>
         {home && (
           <p>
