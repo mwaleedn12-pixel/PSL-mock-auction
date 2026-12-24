@@ -1,3 +1,4 @@
+import { clipCountFor, hasClip } from "@/lib/anthem";
 import { useEffect, useState } from "react";
 import { Check, Gavel, Trophy } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
@@ -149,7 +150,9 @@ export function SquadSheet({
 }
 
 export function RoomSettings({ close }: { close: () => void }) {
-  const { settings, updateSettings } = useAuction();
+  const { settings, updateSettings, franchises } = useAuction();
+  const clipCount = franchises.filter(f => hasClip(f.id)).length;
+  const trackCount = franchises.reduce((total, f) => total + clipCountFor(f.id), 0);
   const [auto, setAuto] = useState(settings.autoCloseBidding !== false);
   const [allOut, setAllOut] = useState(!!settings.autoSellOnAllOut);
   const [music, setMusic] = useState(settings.playTeamAnthem !== false);
@@ -204,7 +207,7 @@ export function RoomSettings({ close }: { close: () => void }) {
           <small>Wait before opening the next lot.</small>
         </div>
         <div className="ad-tabs">
-          {[2, 5, 10].map((n) => (
+          {[2, 5, 10, 15].map((n) => (
             <button
               key={n}
               aria-pressed={n === delay}
@@ -219,7 +222,7 @@ export function RoomSettings({ close }: { close: () => void }) {
         <Trophy />
         <div className="ad-grow">
           <strong>Team anthem</strong>
-          <small>Celebrate a sale on devices with sound enabled.</small>
+          <small>{clipCount ? `${trackCount} clips across ${clipCount} of ${franchises.length} teams. Each sale plays 5.5 s of the winning team's music and keeps the card visible for at least 6 s.` : "No team clips installed. Sales will use the usual auction sounds."}</small>
         </div>
         {toggle(music, setMusic)}
       </section>

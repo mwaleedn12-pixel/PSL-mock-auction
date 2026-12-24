@@ -85,3 +85,8 @@
   .hd[data-motion=on] .hd-sweep:is(:hover,:focus-within) :is(.ad-face,.ad-crest,.ad-rule-icon) {transform:translateY(-3px) scale(1.05);box-shadow:0 3px 20px var(--accent)}
   .hd[data-motion=on] .team-rail .hd-sweep:hover .ad-crest {filter:none;opacity:1}
 }
+
+.country-flag[data-flag="it"] {background-image:url("~flag-icons/flags/4x3/it.svg")}
+.country-flag[data-flag="be"] {background-image:url("~flag-icons/flags/4x3/be.svg")}
+.country-flag[data-flag="mw"] {background-image:url("~flag-icons/flags/4x3/mw.svg")}
+.country-flag[data-flag="rw"] {background-image:url("~flag-icons/flags/4x3/rw.svg")}

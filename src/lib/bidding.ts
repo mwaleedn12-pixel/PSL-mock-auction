@@ -18,7 +18,11 @@ export function ownerMove(
   const bids = (state.currentBids || []) as Bid[];
   const last = bids[bids.length - 1];
   const statuses = (state.franchiseStatuses || {}) as Record<string, string>;
-  const settings = state.settings as { openedAt?: number; currency?: string };
+  const settings = state.settings as {
+    openedAt?: number;
+    currency?: string;
+    defaultTimerSeconds?: number;
+  };
   if (
     state.auctionStatus !== "Live" ||
     !state.isTimerRunning ||
@@ -57,7 +61,7 @@ export function ownerMove(
     amount: bid?.amount,
     description: team.name + " " + action + " " + player.name + ".",
   };
-  const deadline = Math.max(Number(state.timerExpiresAt), now + 10000);
+  const deadline = now + (settings.defaultTimerSeconds || 30) * 1000;
   return {
     ...state,
     franchiseStatuses: {
@@ -72,5 +76,24 @@ export function ownerMove(
           timer: Math.ceil((deadline - now) / 1000),
         }
       : {}),
+  };
+}
+
+export function afterUndo(
+  settings: import("@/types/auction").AuctionSettings,
+  id: string,
+  current: Player | null,
+) {
+  const deferred = current?.status === "upcoming" ? [current.id] : [];
+  const rest = [
+    ...deferred,
+    ...(settings.openingQueue ?? []),
+    ...(settings.customQueue ?? []),
+  ];
+  return {
+    ...settings,
+    openedAt: undefined,
+    openingQueue: [],
+    customQueue: Array.from(new Set([...rest.filter((p) => p !== id), id])),
   };
 }

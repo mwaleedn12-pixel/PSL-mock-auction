@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PlayerPortrait } from "@/components/PlayerPortrait";
 import { CountryFlag } from "@/components/PlayerIdentity";
 import { currency } from "@/data/ipl";
 import { leagueMoney } from "./model";
@@ -13,7 +14,7 @@ export function Stack({items}:{items:Franchise[]}) {
   return <span className="ad-stack">{items.map(team=><Crest key={team.id} team={team}/>)}</span>;
 }
 export function Photo({p}:{p:Player}) {
-  return <span className="ad-face">{p.name.charAt(0)}{p.photoUrl && <img key={p.photoUrl} alt="" loading="lazy" src={p.photoUrl} onError={e=>e.currentTarget.removeAttribute("src")}/>}<CountryFlag player={p} /></span>;
+  return <span className="ad-face"><PlayerPortrait player={p}/><CountryFlag player={p}/></span>;
 }
 export function Badge({children}:{children:ReactNode}) {
   return <span className="ad-badge">{children}</span>;

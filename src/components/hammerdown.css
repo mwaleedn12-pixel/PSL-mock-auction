@@ -660,3 +660,58 @@
 @keyframes hd-dropdown{from{opacity:0;transform:translateY(-9px) scale(.95)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.hd .hd-cursor{display:none}.hd *,.hd *:before,.hd *:after{transition:none!important;animation:none!important}}
 .hd[data-motion=off] *,.hd[data-motion=off] *:before,.hd[data-motion=off] *:after{transition:none!important;animation:none!important}
+
+/* Keep sign-in and both auction entry points together on smaller displays. */
+.hd-invite { flex:1; }
+.hd-invite a { color:var(--link); font-weight:600; }
+.hd-auth .hd-pass { justify-content:flex-start; gap:11px; font-size:10px; font-weight:700; color:var(--link); margin-bottom:18px; }
+.hd-auth .hd-pass span { width:34px; height:34px; border-radius:10px; }
+.hd-auth .hd-description { font-size:13px; line-height:1.5; }
+.hd-auth .hd-card form { margin-top:20px; }
+.hd-auth .hd-field label { font-size:12px; margin-bottom:7px; }
+.hd-auth .hd-field + .hd-field { margin-top:15px; }
+.hd-auth .hd-forgot { margin:0 0 6px; }
+.hd-auth .hd-links { margin-top:9px; }
+.hd-entry { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); gap:10px; padding-top:16px; margin-top:9px; }
+.hd-entry a { display:flex; align-items:center; gap:10px; padding:12px; border-radius:13px; background:var(--wash); border:1px solid var(--line); font-size:13px; font-weight:650; color:var(--ink); }
+.hd-entry svg { color:var(--link); flex:none; }
+.hd-entry a:last-child svg { color:var(--coral); }
+.hd-entry small { display:block; font-size:11px; margin-top:2px; color:var(--muted); font-weight:400; }
+.hd-entry a:is(:hover,:focus-visible) { border-color:var(--link); background:var(--soft,var(--tile)); }
+@media (max-height:850px) and (min-width:761px) {
+  .hd-auth .hd-header { min-height:70px; padding-block:8px; }
+  .hd-layout { min-height:0; }
+  .hd-access { padding-block:20px; }
+  .hd-auth .hd-card { padding:24px 28px; }
+  .hd-auth .hd-story-art { height:clamp(320px,46vh,410px); }
+  .hd-auth .hd-story { justify-content:center; padding-top:0; }
+  .hd-auth .hd-tagline { margin-top:auto; }
+  .hd-auth .hd-field input { padding-block:12px; }
+  .hd-auth .hd-field button { min-height:44px; }
+}
+@media (max-width:760px) {
+  .hd-auth .hd-header { min-height:68px; padding-block:8px; }
+  .hd-layout .hd-story { height:138px; flex-direction:row; align-items:center; justify-content:center; gap:6px; padding-inline:12px; }
+  .hd-layout .hd-story-art { width:min(49%,200px); height:132px; margin:0; }
+  .hd-layout .hd-tagline { margin:0; font-size:clamp(26px,8vw,38px); }
+  .hd-layout .hd-tagline::before, .hd-layout .hd-sports { display:none; }
+  .hd-auth .hd-card { padding:20px; }
+  .hd-auth .hd-pass { margin-bottom:12px; }
+  .hd-auth .hd-field input { padding-block:12px; }
+  .hd-entry a { padding:10px 8px; gap:7px; }
+  .hd-entry small { font-size:10px; }
+}
+@media (max-width:365px) {
+  .hd-entry a { justify-content:center; }
+  .hd-entry svg { display:none; }
+  .hd-auth .hd-card { padding:16px; }
+}
+
+.hd .hd-viewer-gate { width:min(100%,480px);background:radial-gradient(ellipse at top left,#76aeff24,transparent 62%),var(--surface,#162239);border:1px solid #92b5ee70;box-shadow:0 20px 90px #2850b126 }
+.hd[data-theme=bright] .hd-viewer-gate {background:linear-gradient(145deg,#f4fbff,white)}
+.hd-viewer-gate .hd-cta {margin-top:22px}
+.hd-viewer-gate .hd-pass {justify-content:flex-start;gap:13px}
+.hd-viewer-gate .hd-links {display:flex;flex-wrap:wrap}
+
+.hd .hp-access-back {display:flex;align-items:center;font-size:13px;min-height:32px;color:var(--link);font-weight:600;margin:-5px 0 12px}
+.hd .hp-access-back:hover {text-decoration:underline;text-underline-offset:4px}

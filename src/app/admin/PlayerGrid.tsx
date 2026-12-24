@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Download, Search } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Download, Search, SlidersHorizontal, X } from "lucide-react";
 import type { Player } from "@/types/auction";
 import { isIPL,currency } from "@/data/ipl";
 import { useDesk, leagueMoney, roles, roleList, signed } from "./model";
@@ -18,13 +18,19 @@ export function PlayerGrid({
   mine,
   history = false,
   action,
+  watched,
+  liveId,
 }: {
   players: Player[];
   mine?: string;
   history?: boolean;
   action?: (p: Player) => ReactNode;
+  watched?: Set<string>;
+  liveId?: string;
 }) {
-  const {room:{settings}}=useDesk();
+  const {room:{settings, franchises}}=useDesk();
+  const [expanded, expand] = useState(false);
+  const [onlySaved, showSaved] = useState(false);
   const money=leagueMoney(settings);
   const local=isIPL(settings)?"Indian":"Pakistani";
   const [limit, more] = useState(36);
@@ -33,56 +39,61 @@ export function PlayerGrid({
     [filters, select] = useState(["", "", ""]),
     [uncapped, toggle] = useState(false),
     [status, setStatus] = useState("");
-  const tiers = Array.from(new Set(players.map((p) => p.basePrice))).sort(
-    (a, b) => b - a,
-  );
+  const active = filters.filter(Boolean).length + Number(uncapped) + Number(!!status);
+  const reset = () => {
+    search("");
+    select(["", "", ""]);
+    toggle(false);
+    setStatus("");
+    showSaved(false);
+    more(36);
+  };
+  const { tiers, counts, rows } = useMemo(() => {
+    const tiers = Array.from(new Set(players.map(p => p.basePrice))).sort((a,b) => b-a);
+    const counts = new Map<string,number>();
+    const format = leagueMoney(settings);
+    const rows = players.map(p => {
+      const state = p.id === liveId || p.status === "live" ? "Live"
+        : signed(p) ? "Signed" : p.status === "sold" ? "Sold"
+        : p.status === "unsold" ? "Unsold" : "Available";
+      const labels = [p.primaryRole, format(p.basePrice), p.isOverseas ? "Overseas" : local, state];
+      if (mine && p.soldToFranchiseId === mine) labels.push("Yours");
+      if (p.isUncapped) labels.push("Uncapped");
+      for (const key of labels) counts.set(key, (counts.get(key) || 0) + 1);
+      return { p, labels, text: (p.name + " " + p.nationality).toLowerCase() };
+    });
+    return { tiers, counts, rows };
+  }, [players, mine, liveId, local, settings]);
+  const count = (key:string) => key ? counts.get(key) ?? 0 : players.length;
   const groups = [
     {
       label: "Role",
       options: ["", ...roleList],
-      read: (p: Player) => p.primaryRole as string,
     },
     {
       label: "Base price",
       options: ["", ...tiers.map(money)],
-      read: (p: Player) => money(p.basePrice),
     },
     {
       label: "Players",
       options: ["", local, "Overseas"],
-      read: (p: Player) => (p.isOverseas ? "Overseas" : local),
     },
   ];
-  const statuses = ["", "Available", "Signed", ...(mine ? ["Yours"] : [])];
-  function match(p: Player, value: string) {
-    return (
-      !value ||
-      (value === "Yours"
-        ? p.soldToFranchiseId === mine
-        : value === "Signed"
-          ? signed(p)
-          : p.status === "upcoming")
-    );
-  }
-  const visible = players.filter(
-    (p) =>
-      (p.name + " " + p.nationality)
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()) &&
-      (history ||
-        (groups.every(({ read }, i) => !filters[i] || filters[i] === read(p)) &&
-          (!uncapped || p.isUncapped) &&
-          match(p, status))),
-  );
-  visible.sort((a, b) =>
-    sort === "Name (Z–A)"
-      ? b.name.localeCompare(a.name)
-      : (sort === "Price (high first)"
-          ? b.basePrice - a.basePrice
-          : sort === "Price (low first)"
-            ? a.basePrice - b.basePrice
-            : 0) || a.name.localeCompare(b.name),
-  );
+  const statuses = ["", "Available", "Signed", "Sold", "Unsold", ...(count("Live") || status === "Live" ? ["Live"] : []), ...(mine ? ["Yours"] : [])];
+  const needle = query.trim().toLowerCase();
+  const visible = useMemo(() => {
+    const filtered = rows.filter(({p, text, labels}) =>
+      text.includes(needle) && (!onlySaved || watched?.has(p.id)) &&
+      (history || (filters.every((key,i) => !key || key === labels[i]) &&
+        (!uncapped || p.isUncapped) && (!status || labels.includes(status))))
+    ).map(row => row.p);
+    return filtered.sort((a, b) => {
+      if (sort === "Name (Z–A)") return b.name.localeCompare(a.name);
+      const delta = sort === "Price (high first)" ? b.basePrice - a.basePrice
+        : sort === "Price (low first)" ? a.basePrice - b.basePrice : 0;
+      return delta || a.name.localeCompare(b.name);
+    });
+  }, [rows, needle, onlySaved, watched, history, filters, uncapped, status, sort]);
   return (
     <>
       <div className="ad-wrap hd-player-search">
@@ -133,9 +144,19 @@ export function PlayerGrid({
           Export to Excel ({visible.length})
         </button>
       </div>
+      <div className="hd-pool-toolbar">
+        {!history && <button className="ad-btn hd-filter-trigger" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          <SlidersHorizontal/> Filters {active || ""}
+        </button>}
+        {watched && <button className="ad-btn" aria-pressed={onlySaved} onClick={() => showSaved(!onlySaved)}>
+          ★ Wishlist ({players.filter(p => watched.has(p.id)).length})
+        </button>}
+        <span role="status">{visible.length} of {players.length} players</span>
+        {!!(active || query || onlySaved) && <button className="ad-btn" onClick={reset}><X/> Clear all</button>}
+      </div>
       {!history && (
-        <div className="hd-catalogue-filters">
-          {groups.map(({ label, options, read }, i) => (
+        <div className="hd-catalogue-filters" data-expanded={expanded}>
+          {groups.map(({ label, options }, i) => (
             <div key={label}>
               <strong>{label}</strong>
               <div>
@@ -162,7 +183,7 @@ export function PlayerGrid({
                         : o === "Overseas"
                           ? "✈ Overseas"
                           : o}
-                    <b>{players.filter((p) => !o || read(p) === o).length}</b>
+                    <b>{count(o)}</b>
                   </button>
                 ))}
                 {i === 2 && (
@@ -171,14 +192,14 @@ export function PlayerGrid({
                     onClick={() => toggle(!uncapped)}
                   >
                     🌟 Uncapped only{" "}
-                    <b>{players.filter((p) => p.isUncapped).length}</b>
+                    <b>{count("Uncapped")}</b>
                   </button>
                 )}
               </div>
             </div>
           ))}
           <div>
-            <strong>Signing status</strong>
+            <strong>Status</strong>
             <div>
               {statuses.map((o) => (
                 <button
@@ -187,14 +208,14 @@ export function PlayerGrid({
                   onClick={() => setStatus(o)}
                 >
                   {o || "All"}
-                  <b>{players.filter((p) => match(p, o)).length}</b>
+                  <b>{count(o)}</b>
                 </button>
               ))}
             </div>
           </div>
         </div>
       )}
-      {!visible.length && <p className="ad-empty">No matching players.</p>}
+      {!visible.length && <p className="ad-empty">{onlySaved && !watched?.size ? "Select the star on a player to add them to your wishlist." : "No players match these filters."}</p>}
       <div className="hd-catalogue-grid">
         {visible.slice(0,limit).map((p) => (
           <article key={p.id} className="hd-sweep hd-player-card" style={playerColors(p)}>
@@ -210,8 +231,9 @@ export function PlayerGrid({
                 <span>
                   {p.nationality}
                 </span>
-                {!history && p.status !== "upcoming" && (
-                  <em>{signed(p) ? "🔒 Signed" : p.status}</em>
+                {!history && (p.status !== "upcoming" || p.id === liveId) && (
+                  <em>{p.id === liveId ? "Live" : signed(p) ? "🔒 Signed" : p.status}
+                    {p.soldToFranchiseId && " · " + (franchises.find(f => f.id === p.soldToFranchiseId)?.shortName || p.soldToFranchiseId)}</em>
                 )}
               </div>
               <small>
@@ -219,8 +241,8 @@ export function PlayerGrid({
               </small>
             </div>
             <aside>
-              <small>{history ? "Last price" : "Base"}</small>
-              <b>{money(p.basePrice)}</b>
+              <small>{history ? "Last price" : p.status === "sold" ? "Sold" : "Base"}</small>
+              <b>{money(!history && p.status === "sold" ? p.soldPrice ?? p.currentPrice : p.basePrice)}</b>
             </aside>
             {action?.(p)}
           </article>

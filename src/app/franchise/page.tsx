@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
@@ -412,15 +413,7 @@ export default function FranchiseDashboardPage() {
                     <td className="p-3">
                       <div className="flex items-center gap-2.5">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={p.photoUrl}
-                          alt={p.name}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src =
-                              "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-                          }}
-                          className="w-8 h-8 rounded-lg object-cover object-top border border-slate-700 shrink-0 bg-slate-950"
-                        />
+                        <PlayerPortrait player={p} alt={p.name} className="w-8 h-8 rounded-lg object-cover object-top border border-slate-700 shrink-0 bg-slate-950"/>
                         <span className="font-bold">{p.name}</span>
                       </div>
                     </td>

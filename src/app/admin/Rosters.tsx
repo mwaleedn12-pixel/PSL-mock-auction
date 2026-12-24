@@ -356,6 +356,7 @@ function Squads() {
                 {p.name}
                 <small>
                   {roles[p.primaryRole]} {p.primaryRole} · {p.nationality}
+                  {p.isUncapped && !p.isOverseas && <span className="hp-uncapped">✦ Uncapped</span>}
                 </small>
               </div>
               <Badge>{acquired(p)}</Badge>
@@ -377,8 +378,9 @@ function Elevens() {
     source: Franchise[];
     teams: Franchise[];
   } | null>(null);
-  const displayed =
-    snapshot?.source === franchises ? snapshot.teams : franchises;
+  const {role,auctionStatus}=useAuction();
+  const displayed = (snapshot?.source === franchises ? snapshot.teams : franchises)
+    .filter(t => role !== "admin" || (active && auctionStatus==="Completed") || roster(players,t).length >= settings.minSquadSize);
   const [busy, setBusy] = useState(false);
   const refresh = async () => {
     if (!active) {

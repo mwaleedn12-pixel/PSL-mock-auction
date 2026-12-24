@@ -1,5 +1,6 @@
 "use client";
 
+import { Ticket, ArrowRight } from "lucide-react";
 import React, { useState } from "react";
 import "../admin/admin.css";
 import Link from "next/link";
@@ -41,13 +42,10 @@ function Invitation({ team, code }: { team: string; code: string }) {
       onSignUp={() => setMode("signup")}
     >
       <HammerdownAuthPage
+        onBack={()=>{sessionStorage.removeItem("pendingInvite");location.replace("/join")}}
         mode={mode}
         setMode={setMode}
-        invitedTeam={
-          mode === "signup"
-            ? app.franchises.find((f) => f.id === team)?.name
-            : undefined
-        }
+        invitedTeam={app.franchises.find((f) => f.id === team)?.name}
         name={name}
         setName={setName}
         email={email}
@@ -64,6 +62,7 @@ function Invitation({ team, code }: { team: string; code: string }) {
         success={success}
         onSubmit={async (e) => {
           e.preventDefault();
+          if (loading) return;
           fail("");
           info("");
           if (mode === "signup" && confirm !== password)
@@ -91,6 +90,8 @@ function Invitation({ team, code }: { team: string; code: string }) {
             if (!result.success) fail(result.message);
             else if (mode === "forgot") info(result.message);
             else go();
+          } catch {
+            fail("Could not reach the account service. Check your connection and retry.");
           } finally {
             wait(false);
           }
@@ -112,17 +113,20 @@ export default function JoinAuctionPage() {
   const [invite, setInvite] = useState<{ team: string; code: string } | null>(
     null,
   );
+  const [error, setError] = useState("");
   React.useEffect(() => {
-    const raw =
-      location.hash.slice(1) || sessionStorage.getItem("pendingInvite") || "";
-    const params = new URLSearchParams(raw);
-    const team = params.get("team") || "",
-      code = params.get("invite") || "";
-    if (team && code) {
-      sessionStorage.setItem("pendingInvite", raw);
-      history.replaceState(null, "", location.pathname);
-    } else sessionStorage.removeItem("pendingInvite");
-    setInvite({ team, code });
+    const readInvite = () => {
+      const raw = location.hash.slice(1) || sessionStorage.getItem("pendingInvite") || "";
+      const params = new URLSearchParams(raw);
+      const team = params.get("team") || "", code = params.get("invite") || "";
+      if (team && code) sessionStorage.setItem("pendingInvite", raw);
+      else sessionStorage.removeItem("pendingInvite");
+      if (location.hash) history.replaceState(history.state, "", location.pathname);
+      setInvite({ team, code });
+    };
+    readInvite();
+    window.addEventListener("hashchange", readInvite);
+    return () => window.removeEventListener("hashchange", readInvite);
   }, []);
   if (!invite || !authReady)
     return <main className="hd ad-empty">Opening invitation…</main>;
@@ -132,18 +136,43 @@ export default function JoinAuctionPage() {
     settings.deleted
   )
     return (
-      <main className="hd ad-empty">
-        <div>
-          <h2>Team invitation required</h2>
-          <p>Use the link from your auctioneer to join a team.</p>
-          <Link href="/#login">Already an owner? Sign in →</Link>
-        </div>
-      </main>
+      <HammerdownFrame home={false} onSignIn={() => location.assign("/")} onSignUp={() => location.assign("/#signup")}>
+        <main className="hd-access hd-invite">
+          <section className="hd-card">
+            <div className="hd-pass"><span><Ticket size={20}/></span>FRANCHISE OWNER</div>
+            <h1>Join a team<span>.</span></h1>
+            <p className="hd-description">Paste the private link your auctioneer shared with you. Keep it between you and your team.</p>
+            <form onSubmit={event => {
+              event.preventDefault();
+              const raw = String(new FormData(event.currentTarget).get("invitation")).trim();
+              let url: URL;
+              try { url = new URL(raw); }
+              catch { return setError("Paste the complete team invitation link."); }
+              const params = new URLSearchParams(url.hash.slice(1));
+              const team = params.get("team"), code = params.get("invite");
+              if (!["http:", "https:"].includes(url.protocol) || !/^\/join\/?$/.test(url.pathname) || !team || !code || !franchises.some(f => f.id === team))
+                return setError("This invitation doesn't match an active team. Ask your auctioneer for a new link.");
+              sessionStorage.setItem("pendingInvite", params.toString());
+              setError("");
+              setInvite({ team, code });
+            }}>
+              <div className="hd-field">
+                <label htmlFor="invite-link">Team invitation link</label>
+                <div><input required id="invite-link" name="invitation" autoComplete="off" type="password" placeholder="Paste your invitation here" /></div>
+              </div>
+              {(error || invite.code || settings.deleted) && <p role="alert" className="hd-message">{settings.deleted ? "No active auction." : error || "This team is no longer available."}</p>}
+              <button className="hd-cta" disabled={settings.deleted}>Continue <ArrowRight size={18} /></button>
+            </form>
+            <div className="hd-links"><Link href="/">← Back to sign in</Link></div>
+          </section>
+        </main>
+      </HammerdownFrame>
     );
   if (role !== "spectator")
     return (
       <main className="hd ad-empty">
         <div>
+          <Link className="ad-back" href={role==="admin"?"/admin":"/auction#squad"}>← Back to dashboard</Link>
           {authenticatedFranchiseId === invite.team ? (
             <Link
               href="/auction#squad"
@@ -162,5 +191,5 @@ export default function JoinAuctionPage() {
         </div>
       </main>
     );
-  return <Invitation team={invite.team} code={invite.code} />;
+  return <Invitation key={invite.team} team={invite.team} code={invite.code} />;
 }

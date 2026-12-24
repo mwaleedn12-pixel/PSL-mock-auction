@@ -1,3 +1,4 @@
+import { applyLocalCaps } from "@/data/localCaps";
 import { isIPL, iplTeams, iplPlayers, iplTiers, iplHistory } from "@/data/ipl";
 import { createContext, useContext, type CSSProperties } from "react";
 import type { AuctionSetup } from "@/context/AuctionContext";
@@ -23,6 +24,9 @@ export const stamp = (iso?: string | number) => iso ? new Date(iso).toLocaleStri
 export const signed = (p: Player) => p.status === "retained" || p.status === "direct_signing";
 export const cost = (p: Player) => p.additionalSigning ? 0 : (p.soldPrice ?? p.currentPrice);
 export const acquired = (p: Player) => p.tradedIn ? "Traded in" : p.additionalSigning ? "Additional DS" : p.status === "direct_signing" ? "DS" : p.status === "retained" ? "Retained" : "Bought";
+export function hasCompleteSquad({settings, players, franchises}: Pick<AuctionSetup,"settings"|"players"|"franchises">) {
+  return franchises.some(t => roster(players,t).length >= settings.minSquadSize);
+}
 export const roster = (players: Player[], team: Franchise) => players.filter(p => p.soldToFranchiseId === team.id);
 export const roles = { Batter:"🏏", Bowler:"🔴", "All-Rounder":"🏏", Wicketkeeper:"🧤" };
 export const roleList = Object.keys(roles) as Player["primaryRole"][];
@@ -71,7 +75,8 @@ export function rebalance(room: AuctionSetup, next: AuctionSetup) {
     const { minSquadSize,maxSquadSize } = next.settings;
     const {min,max} = limits(next.settings);
     const ids = new Set(squad.map(p=>p.id));
-    return {...t, initialPurse, remainingPurse, minSquadSize, maxSquadSize, minOverseas:min, maxOverseas:max,
+    const cards=next.settings.rtmCardsPerFranchise ?? 2;
+    return {...t, ...(!old ? {initialRtmCards:cards,rtmCardsLeft:cards} : {}), initialPurse, remainingPurse, minSquadSize, maxSquadSize, minOverseas:min, maxOverseas:max,
       squadCount:squad.length, playingXI:t.playingXI?.filter(id=>ids.has(id)),
       captainId:ids.has(t.captainId || "") ? t.captainId : undefined,
       viceCaptainId:ids.has(t.viceCaptainId || "") ? t.viceCaptainId : undefined };
@@ -107,6 +112,9 @@ export type Tab = typeof tabs[number];
 export type Modal = "history"|"historyRemove"|"historyLink"|"historyUpload"|"clearPool"|"create"|"edit"|"delete"|"teams"|"budget"|"tier"|"squad"|"limits"|"lock"|"viewer"|"owner"|"remove"|"import"|"catalogue"|"player"|"sign"|"trade"|"photos"|"activate";
 export type Popup = {kind:Modal; trade?:import("@/types/auction").TradeOffer; team?:Franchise; player?:Player; price?:number};
 export type Desk = {
+  catalogue?:Player[];
+  canFillPhoto?:(p:Player)=>boolean;
+  defaults?:import("@/lib/platform").Defaults;
   room:AuctionSetup;
   active:boolean;
   locked:boolean;
@@ -138,7 +146,7 @@ export async function drafts(user:string, write?:AuctionSetup, remove?:string):P
     if(write) store.put(write,[user,write.settings.id]);
     if(remove) store.delete([user,remove]);
     const result = store.getAll(IDBKeyRange.bound([user,""],[user,"\uffff"]));
-    tx.oncomplete = ()=>{db.close();resolve(result.result)};
+    tx.oncomplete = ()=>{db.close();resolve(result.result.map((room:AuctionSetup)=>({...room,players:room.players.map(applyLocalCaps)})))};
     tx.onabort = ()=>{db.close();reject(tx.error)};
   });
 }

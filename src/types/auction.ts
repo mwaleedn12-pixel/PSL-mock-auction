@@ -56,6 +56,7 @@ export interface Player {
   // PSL Rule requirement: Uncapped Under-23 status
   isUnder23?: boolean;
   isUncapped?: boolean;
+  capStatusEdited?: boolean;
   // User Requirement: PSL Kit & PSL vs T20 stats tracking
   hasPlayedPSL?: boolean;
   statsType?: 'PSL' | 'T20';
@@ -188,7 +189,9 @@ export interface AuctionMessage {
   timestamp: number;
 }
 
+export type RtmChoice="exercise"|"decline"|"raise"|"hold"|"match"|"pass";
 export interface RtmState {
+  answer?: { choice:RtmChoice;amount?:number };
   active: boolean;
   playerId: string;
   originalFranchiseId: string;

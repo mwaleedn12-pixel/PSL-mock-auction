@@ -333,10 +333,13 @@ BEGIN
        OR coalesce((v_old->>'timerExpiresAt')::numeric,0) <= extract(epoch FROM clock_timestamp())*1000
        OR (v_old->'players'->((v_old->>'currentPlayerIndex')::integer))->>'status' IS DISTINCT FROM 'upcoming'
        THEN RAISE EXCEPTION 'Bidding has closed for this player'; END IF;
+    IF v_old_last->>'franchiseId'=v_team OR v_old->'franchiseStatuses'->>v_team='out' OR v_amount IS NULL
+       THEN RAISE EXCEPTION 'This team cannot bid again'; END IF;
     IF p_state->>'isTimerRunning' IS DISTINCT FROM 'true'
-       OR coalesce((p_state->>'timerExpiresAt')::numeric,0) < (v_old->>'timerExpiresAt')::numeric
-       OR (p_state->>'timerExpiresAt')::NUMERIC > greatest((v_old->>'timerExpiresAt')::numeric, extract(epoch FROM (NOW() + interval '15 seconds'))*1000)
+       OR coalesce((p_state->>'timerExpiresAt')::numeric,0) > extract(epoch FROM clock_timestamp())*1000 + 1000*(5+coalesce((v_old#>>'{settings,defaultTimerSeconds}')::int,30))
        THEN RAISE EXCEPTION 'Bid timer extension exceeds the allowed window'; END IF;
+    v_minimum := greatest(5,least(180,coalesce((v_old#>>'{settings,defaultTimerSeconds}')::int,30)));
+    p_state := p_state || jsonb_build_object('timer',v_minimum,'timerExpiresAt',floor(extract(epoch FROM clock_timestamp())*1000)+v_minimum*1000);
   ELSE
     IF v_new_bids IS DISTINCT FROM v_old_bids THEN RAISE EXCEPTION 'Bid history cannot be changed'; END IF;
   END IF;

@@ -1,3 +1,4 @@
+import { ChevronDown, Download } from "lucide-react";
 import { currency } from "@/data/ipl";
 import { playerColors } from "@/components/PlayerIdentity";
 import { useAuction } from "@/context/AuctionContext";
@@ -8,13 +9,13 @@ import {
   acquired,
   cost,
   colors,
-  money,
 } from "../admin/model";
 import { Badge, Crest, PanelTitle, Photo } from "../admin/ui";
 export function Standings() {
-  const { franchises, players, activeFranchise, auctionStatus, settings } =
+  const { franchises, players, currentPlayer, activeFranchise, auctionStatus, settings } =
     useAuction();
   const money=leagueMoney(settings);
+  const liveId = auctionStatus === "Live" || auctionStatus === "Paused" ? currentPlayer?.id : undefined;
   const sold = players.filter((p) => p.status === "sold");
   const teams = franchises
     .map((team) => {
@@ -74,7 +75,7 @@ export function Standings() {
       >
         <Badge>{auctionStatus}</Badge>
         <button className="ad-btn" onClick={download}>
-          Download CSV
+          <Download /> Download CSV
         </button>
       </PanelTitle>
       <div className="ad-wrap">
@@ -83,7 +84,7 @@ export function Standings() {
           {money(sold.reduce((n, p) => n + cost(p), 0))} spent at auction
         </Badge>
         <Badge>
-          {players.filter((p) => p.status === "upcoming").length} still to come
+          {players.filter((p) => p.status === "upcoming" && p.id !== liveId).length} {auctionStatus === "Completed" ? "unopened" : "still to come"}
         </Badge>
         <Badge>
           {teams.filter((t) => t.squad.length >= settings.minSquadSize).length}{" "}
@@ -96,27 +97,26 @@ export function Standings() {
           className="ad-team ad-themed hd-standing hd-sweep"
           style={colors(team)}
         >
-          <summary className="ad-wrap">
-            <b className="hd-rank">{rank+1}</b><Crest team={team} />
-            <strong className="ad-grow">
-              {teamName(team)} {team.id === activeFranchise?.id ? "· you" : ""}
-            </strong>
-            <progress max={settings.maxSquadSize} value={squad.length}/>
-            <Badge>
-              {squad.length}/{settings.maxSquadSize} players
-            </Badge>
-            <Badge>{squad.filter((p) => p.isOverseas).length} overseas</Badge>
-            <span>
-              {money(spent)} spent · {money(team.remainingPurse)} left
+          <summary>
+            <span className="hd-result-team">
+              <b className="hd-rank">{rank+1}</b>
+              <Crest team={team} />
+              <strong>{teamName(team)}{team.id === activeFranchise?.id && " · You"}</strong>
             </span>
-            ⌄
+            <span className="hd-result-size">
+              <span>{squad.length}/{settings.maxSquadSize} players · {squad.filter(p => p.isOverseas).length} overseas</span>
+              <progress aria-label={teamName(team) + " squad size"} max={settings.maxSquadSize} value={squad.length}/>
+            </span>
+            <span className="hd-result-money"><small>Auction spend</small><b>{money(spent)}</b></span>
+            <span className="hd-result-money"><small>Purse left</small><b>{money(team.remainingPurse)}</b></span>
+            <ChevronDown aria-hidden="true" />
           </summary>
           {squad.map((p) => (
             <div key={p.id} className="ad-row ad-line hd-player-card hd-sweep" style={playerColors(p)}>
               <Photo p={p} />
               <strong className="ad-grow">{p.name}</strong>
               <Badge>{acquired(p)}</Badge>
-              {money(cost(p))}
+              <b>{money(cost(p))}</b>
             </div>
           ))}
           {!squad.length && <p>No players yet.</p>}

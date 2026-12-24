@@ -28,11 +28,12 @@ import { playerColors } from "@/components/PlayerIdentity";
 import { useRoomPresence } from "./useRoomPresence";
 import { code, teams as orderedTeams } from "../admin/model";
 import { PlayerGrid } from "../admin/PlayerGrid";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
-import { getNextMinimumIncrement } from "@/lib/rules";
+import { getNextMinimumIncrement, validateBid } from "@/lib/rules";
 import { AudioToggle } from "@/components/AudioToggle";
 import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOverlay";
+import { hasClip } from "@/lib/anthem";
 import { RtmModal } from "@/components/RtmModal";
 import {
   colors,
@@ -105,6 +106,7 @@ export function PlayerList({
 }) {
   const {
     players,
+    franchises,
     settings,
     role,
     openRun,
@@ -185,6 +187,10 @@ export function PlayerList({
     }
     start(list.map((p) => p.id));
   };
+  const teamId = activeFranchise?.id;
+  const watched = useMemo(() => teamId
+    ? new Set(watchlists.filter(w => w.franchiseId === teamId).map(w => w.playerId))
+    : undefined, [teamId, watchlists]);
   if (!mode)
     return (
       <>
@@ -194,7 +200,9 @@ export function PlayerList({
         <PlayerGrid
           players={players}
           mine={activeFranchise?.id}
-          action={(p) => mineWatch(p.id)}
+          liveId={["Live","Paused"].includes(auctionStatus) && currentPlayer && ["upcoming","live"].includes(currentPlayer.status) ? currentPlayer.id : undefined}
+          watched={watched}
+          action={(p) => mineWatch(p)}
         />
       </>
     );
@@ -245,6 +253,8 @@ export function PlayerList({
               <Play /> Start with the first player now. Each result stays on
               screen for {settings.openingDelaySeconds ?? 5} s before the next
               player opens.
+              {settings.playTeamAnthem !== false && (settings.openingDelaySeconds ?? 5) < 6 &&
+                franchises.some(f => hasClip(f.id)) && " A sale with music stays on screen for 6 s."}
             </small>
             <small>
               <Gavel />{" "}
@@ -480,15 +490,17 @@ export function PlayerList({
       )}
     </>
   );
-  function mineWatch(id: string) {
+  function mineWatch({ id, name }: Player) {
     return (
       activeFranchise &&
       !mode && (
         <button
-          aria-label="Watch player"
+          className="hd-watch"
+          aria-label={"Wishlist · " + name}
+          aria-pressed={watched?.has(id)}
           onClick={() => toggleWatchlist(activeFranchise.id, id)}
         >
-          {watchlists.some((w) => w.playerId === id) ? "★" : "☆"}
+          {watched?.has(id) ? "★" : "☆"}
         </button>
       )
     );
@@ -536,7 +548,7 @@ export function Room({
     role,
     eventLogs,
   } = app;
-  const { notice } = useDesk();
+  const { notice, feedback } = useDesk();
   const { present, people } = useRoomPresence(
     settings.id,
     role === "team_owner" ? mine?.id : undefined,
@@ -567,7 +579,16 @@ export function Room({
     ? bid.amount + getNextMinimumIncrement(bid.amount, settings.basePrices)
     : p?.basePrice || 0;
   const stage = useRef<HTMLDivElement>(null);
-  const opened = !lobby && p && ["upcoming", "live"].includes(p.status);
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (stage.current?.requestFullscreen) await stage.current.requestFullscreen();
+      else notice("Full screen is unavailable on this device.");
+    } catch {
+      notice("Unable to switch full screen. Check your browser permissions.");
+    }
+  };
+  const opened = (live || paused) && p && ["upcoming", "live"].includes(p.status);
   const queued = lineup(
     available,
     p && !lobby ? settings.openingQueue : settings.customQueue,
@@ -583,7 +604,6 @@ export function Room({
   const rail = (teams: Franchise[]) => (
     <div className="team-rail">
       {teams.map((f) => {
-        const pool = roster(players, f);
         return (
           <article
             className={"ad-themed hd-sweep" + (leader === f ? " leading" : "")}
@@ -631,6 +651,10 @@ export function Room({
     leader === mine ||
     app.bidPending ||
     myStatus === "out";
+  const blockedReason = opened && mine && leader !== mine && myStatus !== "out"
+    ? validateBid(next, p, mine, bid?.amount ?? null, players,
+        settings.minSquadSize, settings.maxSquadSize, settings.basePrices?.[0]?.price, settings).reason
+    : undefined;
   const split = Math.ceil(franchises.length / 2);
   const needsSetup =
     !players.some((x) => x.status === "upcoming") ||
@@ -644,6 +668,9 @@ export function Room({
   return (
     <div className="live-desk" ref={stage}>
       <RtmModal />
+      {feedback && <button className="ad-toast" onClick={() => notice("")}>
+        <span role="alert">{feedback}</span> ×
+      </button>}
       <header className="hd-scorebar">
         <div className="hd-room-row">
           <h2 className="ad-grow hd-room-name">
@@ -700,11 +727,7 @@ export function Room({
             </button>
             <button
               className="ad-btn"
-              onClick={() =>
-                document.fullscreenElement
-                  ? document.exitFullscreen()
-                  : stage.current?.requestFullscreen()
-              }
+              onClick={toggleFullscreen}
             >
               <Maximize />
               <span className="sr-only">Full screen</span>
@@ -749,7 +772,7 @@ export function Room({
                 </button>
                 <button
                   className="ad-btn"
-                  disabled={!!opened}
+                  disabled={!!p}
                   onClick={() => dialog("Finish auction")}
                 >
                   Finish auction
@@ -772,6 +795,7 @@ export function Room({
           </div>
         )}
       </header>
+      {navigation}
       {app.roomIssue && (
         <div role="alert" className="ad-note">
           {app.roomIssue}{" "}
@@ -780,10 +804,10 @@ export function Room({
       )}
       {pendingTrades > 0 && (
         <a href="#trades" className="ad-note">
-          {pendingTrades} pending trade · Review →
+          {pendingTrades} pending {pendingTrades === 1 ? "trade" : "trades"} · Review →
         </a>
       )}
-      {lobby && app.tradeOffers.some((t) => t.status === "pending") && (
+      {admin && lobby && app.tradeOffers.some((t) => t.status === "pending") && (
         <a href="#trades" className="ad-note">
           Resolve pending trades before starting →
         </a>
@@ -866,7 +890,8 @@ export function Room({
                   <b>{timer} s</b>
                 </div>
                 <progress value={timer} max={settings.defaultTimerSeconds} />
-                {mine && (
+                {blockedReason && <div className="hd-bid-warning" role="status">{blockedReason}</div>}
+                {mine && !blockedReason && myStatus !== "out" && (
                   <div>
                     {leader === mine ? "Currently leading" : "Next offer"} ·{" "}
                     {money(leader === mine && bid ? bid.amount : next)} ·
@@ -905,10 +930,14 @@ export function Room({
                 <div className="ad-wrap">
                   <button
                     className="ad-btn ad-go ad-grow"
-                    disabled={bidDisabled}
+                    disabled={bidDisabled || !!blockedReason}
                     onClick={async () => {
-                      const r = await app.placeBid(mine.id, next);
-                      notice(r.success ? "" : r.message);
+                      try {
+                        const r = await app.placeBid(mine.id, next);
+                        notice(r.success ? "" : r.message);
+                      } catch {
+                        notice("Bid confirmation failed. Check the latest bid before trying again.");
+                      }
                     }}
                   >
                     {app.bidPending
@@ -954,7 +983,7 @@ export function Room({
             </>
           ) : !lobby && status !== "Completed" ? (
             <div className="wait-copy hd-next-block">
-              <small>LIVE AUCTION</small>
+              <small>{paused ? "AUCTION PAUSED" : "LIVE AUCTION"}</small>
               <h1>Next player coming up</h1>
               <p>
                 {admin
@@ -1077,11 +1106,7 @@ export function Room({
                     <div className="ad-wrap">
                       <button
                         className="ad-btn"
-                        onClick={() =>
-                          document.fullscreenElement
-                            ? document.exitFullscreen()
-                            : stage.current?.requestFullscreen()
-                        }
+                        onClick={toggleFullscreen}
                       >
                         Full screen
                       </button>
@@ -1134,7 +1159,6 @@ export function Room({
         {rail(clubs.slice(split))}
       </div>
       {mine && <OwnerBar team={mine} />}
-      {navigation}
       <div className="ad-duo">
         <section className="ad-inset">
           <div className="ad-line">
@@ -1244,7 +1268,7 @@ export function Room({
                   : "Unsold"}
               </strong>
               <p>
-                The player will reopen at their base price with bidding paused.
+                The player returns to the custom queue at base price. Open them manually when ready.
               </p>
               {last.type === "sold" && (
                 <p>

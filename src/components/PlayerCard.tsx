@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import { CountryFlag, playerColors } from "./PlayerIdentity";
 import React, { useState } from "react";
 import { Player } from "@/types/auction";
@@ -134,11 +135,11 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
           </span>
 
           {/* Under-23 Tag */}
-          {player.isUnder23 && player.isUncapped && (
+          {!player.isOverseas && player.isUncapped && (
             <span className={`px-2.5 py-1 rounded-full text-xs font-black border ${
               isDark ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-emerald-50 text-emerald-800 border-emerald-200"
             }`}>
-              ★ Uncapped U-23
+              ★ Uncapped
             </span>
           )}
 
@@ -181,15 +182,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             }`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={player.photoUrl}
-              alt={player.name}
-              onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-              }}
-              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-            />
+            <PlayerPortrait player={player} alt={player.name} className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"/>
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent opacity-90" />
 
             {/* Hover overlay hint */}

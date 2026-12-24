@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import { CountryFlag, playerColors } from "./PlayerIdentity";
 import React from "react";
 import { Player } from "@/types/auction";
@@ -85,9 +86,9 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white text-slate-800 border border-slate-200 shadow-2xs">
               {player.primaryRole}
             </span>
-            {player.isUnder23 && player.isUncapped && (
+            {!player.isOverseas && player.isUncapped && (
               <span className="px-2 py-0.5 rounded-full text-xs font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
-                ★ U-23 Uncapped
+                ★ Uncapped
               </span>
             )}
           </div>
@@ -105,15 +106,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
           <div className="flex flex-col sm:flex-row items-center gap-5">
             <div className="relative w-36 h-36 sm:w-40 sm:h-40 rounded-2xl overflow-hidden border-2 border-slate-200 shadow-md bg-slate-100 flex-shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={player.photoUrl}
-                alt={player.name}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-                }}
-                className="w-full h-full object-cover object-top"
-              />
+              <PlayerPortrait player={player} alt={player.name} className="w-full h-full object-cover object-top"/>
               <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
             </div>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
 import { usePathname } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
@@ -34,6 +35,9 @@ export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ ch
     >
       <Navbar />
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
+        <Link className="mb-4 inline-flex items-center gap-2 rounded-xl border border-current/20 px-4 py-2 text-sm font-semibold hover:bg-sky-400/15" href={role==="admin"?"/admin":role==="team_owner"?"/auction#squad":"/auction?role=spectator"}>
+          ← Back to {role==="spectator"?"viewer access":"dashboard"}
+        </Link>
         {children}
       </main>
       <footer

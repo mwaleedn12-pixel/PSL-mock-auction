@@ -1,3 +1,4 @@
+import { applyLocalCaps } from "./localCaps";
 import type { Player, PlayerCategory } from "@/types/auction";
 import catalogue from "./psl12.json";
 import { PSL_11_SQUADS } from "./psl11Squads";
@@ -21,7 +22,7 @@ export const FULL_CATALOGUE: Player[] = catalogue.map((row) => {
       player.nationality === row.nationality,
   );
   const last = previous.length === 1 ? previous[0] : undefined;
-  return {
+  return applyLocalCaps({
     ...row,
     primaryRole: row.primaryRole as Player["primaryRole"],
     category: categories[row.basePrice],
@@ -33,7 +34,7 @@ export const FULL_CATALOGUE: Player[] = catalogue.map((row) => {
     lastPSLTeam: INITIAL_FRANCHISES.find((f) => f.id === last?.id)?.name,
     lastPSLPrice: last?.player.pricePKR,
     cricinfoUrl: last?.player.cricinfoUrl,
-  };
+  });
 });
 
 export const INITIAL_PLAYERS = FULL_CATALOGUE.filter(

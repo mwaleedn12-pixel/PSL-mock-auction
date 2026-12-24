@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, CalendarDays, Gavel, LockKeyhole, Plus, Shield, Trash2 } from "lucide-react";
+import { Crown, ArrowLeft, ArrowRight, CalendarDays, Gavel, LockKeyhole, Plus, Shield, Trash2 } from "lucide-react";
 import { useMotionPreference, usePreference } from "@/components/HammerdownFrame";
 import { useAuction, type AuctionSetup } from "@/context/AuctionContext";
 import type { AdminUser, Franchise } from "@/types/auction";
-import { DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
+import { baseline, platformCatalogue, ruleDefaults, SUPPORT } from "@/lib/platform";
+import { trackAuctions } from "./Overview";
+import { Platform, platformRequest, type PlatformData } from "./Platform";
+import { useDesk, DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Stack } from "./ui";
 import { AuctionDesk, TeamDialogs } from "./Teams";
 import { RulesDialog } from "./Rules";
@@ -41,19 +44,20 @@ function CreateOptions({select}:{select:(ipl:boolean)=>void}) {
         <PresetStats/>
         <span className="ad-line ad-select"><CalendarDays/>Published 27 Nov 2026<span className="ad-btn ad-go">Select <ArrowRight/></span></span>
       </button>
-      <button className="ad-preset ad-green hd-ipl" onClick={()=>select(true)}>
+      <button className="ad-preset ad-green hd-ipl hd-soon" disabled>
         <img className="ad-psl" src="/ipl/ipl.png" alt="IPL"/>
         <strong>TATA IPL 2027</strong>
         <small>INDIAN PREMIER LEAGUE · MOCK AUCTION · INR</small>
         <Stack items={iplTeams}/>
         <PresetStats ipl/>
-        <span className="ad-line ad-select">2026 auction pool<span className="ad-btn ad-go">Select <ArrowRight/></span></span>
+        <span className="ad-line ad-select">2026 auction pool<span className="ad-btn ad-go">Coming soon</span></span>
       </button>
     </div>
   </>;
 }
 function PresetStats({ipl=false}:{ipl?:boolean}){
-  return <span className="ad-wrap ad-preset-stats">{(ipl?[iplPlayers.length+" players","8 base prices","10 teams","INR 125 Cr","Squad 18–25"]:["0 players","4 base prices","0 signings","Budget PKR 45 Cr","Squad 16–20"]).map(s=><Badge key={s}>{s}</Badge>)}</span>;
+  const desk=useDesk(), v=desk.defaults || baseline;
+  return <span className="ad-wrap ad-preset-stats">{(ipl?[iplPlayers.length+" players","8 base prices","10 teams","INR 125 Cr","Squad 18–25"]:[(v.prefill?desk.catalogue?.length || 0:0)+" players","4 base prices","0 signings","Budget PKR "+v.purse+" Cr","Squad "+v.minimum+"–"+v.maximum]).map(s=><Badge key={s}>{s}</Badge>)}</span>;
 }
 
 function EditAuction({room,save,remove,ipl}:{ipl:boolean;room?:AuctionSetup;save:(name:string,start:string)=>void;remove?:()=>void}){
@@ -100,6 +104,18 @@ export default function AdminPage(){
 function Workspace({user}:{user:AdminUser}){
   const app=useAuction();
   const router=useRouter();
+  const [platform,setPlatform]=useState<PlatformData>();
+  const [platformIssue,setPlatformIssue]=useState("");
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    let alive=true;
+    setPlatformIssue("");
+    platformRequest().then(result=>{if(alive)setPlatform(result)})
+      .catch(()=>{if(alive)setPlatformIssue("Shared defaults unavailable. Using the built-in PSL catalogue and rules.")});
+    return ()=>{alive=false};
+  },[user.id,attempt]);
+  const defaults=platform?.config || baseline;
+  const catalogue=useMemo(()=>platformCatalogue(defaults),[defaults]);
   const [ipl,setIPL]=useState(false);
   const [saved,setSaved]=useState<AuctionSetup[]>([]);
   const [screen,setScreen]=useState("");
@@ -122,7 +138,10 @@ function Workspace({user}:{user:AdminUser}){
     const sync=()=>{setPopup(null);setScreen(location.hash.slice(1));const last=sessionStorage.getItem(user.id+":"+location.hash);setTab(tabs.find(t=>t===last)||"Teams");notice("")};
     sync();
     window.addEventListener("hashchange",sync);
-    drafts(user.id).then(setSaved).catch(()=>notice("Browser storage unavailable. Drafts could not be loaded."));
+    drafts(user.id).then(rooms=>{
+      setSaved(rooms);
+      void trackAuctions(rooms.map(r=>r.settings.id));
+    }).catch(()=>notice("Browser storage unavailable. Drafts could not be loaded."));
     return ()=>window.removeEventListener("hashchange",sync);
   },[user.id]);
   const navigate=(id="")=>{
@@ -153,8 +172,18 @@ function Workspace({user}:{user:AdminUser}){
     if(!scheduledStartTime || !Number.isFinite(Date.parse(scheduledStartTime)))return notice("Select the date and time.");
     if(all.some(r=>r.settings.id!==selected?.settings.id && r.settings.name.toLowerCase()===name.toLowerCase())) return notice("Choose a different auction name.");
     if(selected) return save({settings:{...room.settings,name,scheduledStartTime}});
-    const draft=newDraft(shared.settings,name,scheduledStartTime,ipl);
-    if(await write(draft)) navigate(draft.settings.id);
+    if(ipl)return notice("IPL auctions are coming soon.");
+    if(!platform && !platformIssue)return notice("Loading platform defaults. Please try again in a moment.");
+    const seed=newDraft(shared.settings,name,scheduledStartTime);
+    const settings={...seed.settings,...ruleDefaults(defaults)};
+    const players=defaults.prefill?applyHistory(catalogue,settings):[];
+    const draft=rebalance({...seed,franchises:[]},{...seed,settings,players});
+    const error=invalidSetup(draft);
+    if(error)return notice(error);
+    if(await write(draft)){
+      void trackAuctions([draft.settings.id]);
+      navigate(draft.settings.id);
+    }
   };
   const proceed=(action:typeof next,team?:Franchise)=>{
     if(action==="room") router.push("/auction");
@@ -189,16 +218,19 @@ function Workspace({user}:{user:AdminUser}){
   };
   const setInvite=(team:string,url:string)=>setInvites(old=>({...old,[team]:url}));
   return <Header>
-    <DeskContext.Provider value={{room,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate}}>
+    <DeskContext.Provider value={{room,catalogue,defaults,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate}}>
     {app.roomIssue && <p className="ad-note" role="status">{app.roomIssue} <button onClick={()=>location.reload()}>Retry</button></p>}
-    {screen==="create" || selected ? <button className="ad-back" onClick={()=>navigate()}><ArrowLeft/> Dashboard</button> : null}
-    {screen==="create" ? <CreateOptions select={v=>{setIPL(v);show("create")}}/> : selected ? <AuctionDesk key={screen} tab={tab}/> :
+    {platformIssue && <p className="ad-note" role="status">{platformIssue} <button onClick={()=>retry(a=>a+1)}>Retry</button></p>}
+    {screen==="create" || screen==="platform" || screen==="teams" || selected ? <button className="ad-back" onClick={()=>navigate()}><ArrowLeft/> Back to dashboard</button> : null}
+    {screen==="platform" && platform?.elevated ? <Platform data={platform} update={setPlatform}/> :
+    screen==="create" ? <CreateOptions select={v=>{setIPL(v);show("create")}}/> : selected ? <AuctionDesk key={screen} tab={tab}/> :
       <>
         <h1>Welcome, <span>{user.name}</span></h1>
         <p className="ad-sub">{user.email}</p>
         <nav className="ad-switch">
           <button aria-pressed={screen!=="teams"} onClick={()=>navigate()}><Gavel/>My auctions</button>
           <button aria-pressed={screen==="teams"} onClick={()=>navigate("teams")}><Shield/>My teams</button>
+          {user.email.toLowerCase()===SUPPORT && platform?.elevated && <button onClick={()=>navigate("platform")}><Crown/>Super admin</button>}
         </nav>
         {screen==="teams" ? <>
           <PanelTitle title="My teams"/>

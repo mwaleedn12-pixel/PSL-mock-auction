@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import React, { useEffect, useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
@@ -52,7 +53,7 @@ export default function SquadsPage() {
     if (roleFilter !== "all" && p.primaryRole !== roleFilter) return false;
     if (originFilter === "domestic" && p.isOverseas) return false;
     if (originFilter === "overseas" && !p.isOverseas) return false;
-    if (originFilter === "u23" && (!p.isUnder23 || !p.isUncapped)) return false;
+    if (originFilter === "u23" && (p.isOverseas || !p.isUncapped)) return false;
     return true;
   });
 
@@ -217,7 +218,7 @@ export default function SquadsPage() {
               <option value="all" className="bg-slate-900">All Players</option>
               <option value="domestic" className="bg-slate-900">Domestic (Pakistan)</option>
               <option value="overseas" className="bg-slate-900">Overseas</option>
-              <option value="u23" className="bg-slate-900">Uncapped Under-23</option>
+              <option value="u23" className="bg-slate-900">Uncapped</option>
             </select>
           </div>
         </div>
@@ -248,11 +249,7 @@ export default function SquadsPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={player.photoUrl}
-                      alt={player.name}
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-700"
-                    />
+                    <PlayerPortrait player={player} alt={player.name} className="w-12 h-12 rounded-xl object-cover border border-slate-700"/>
                     <div>
                       <div className="flex items-center gap-1.5">
                         <h4 className="font-black text-white text-sm">{player.name}</h4>
@@ -287,9 +284,9 @@ export default function SquadsPage() {
                     ) : (
                       <span className="text-emerald-400 font-semibold">Local</span>
                     )}
-                    {player.isUnder23 && player.isUncapped && (
+                    {!player.isOverseas && player.isUncapped && (
                       <span className="text-[10px] font-bold px-1 rounded bg-emerald-500/20 text-emerald-300">
-                        U23
+                        Uncapped
                       </span>
                     )}
                   </div>

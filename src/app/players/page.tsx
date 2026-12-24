@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import { CountryFlag, playerColors } from "@/components/PlayerIdentity";
 import React, { useState, useRef } from "react";
 import { useAuction } from "@/context/AuctionContext";
@@ -376,12 +377,7 @@ export default function PlayerCentrePage() {
                         {player.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
                       </div>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={player.photoUrl}
-                        alt={player.name}
-                        onError={(event) => { event.currentTarget.style.opacity = "0"; }}
-                        className="relative w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                      />
+                      <PlayerPortrait player={player} alt={player.name} className="relative w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"/>
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-90" />
 
                       <div className="absolute top-2 left-2 flex items-center gap-1">
@@ -389,7 +385,7 @@ export default function PlayerCentrePage() {
                           {player.category}
                         </span>
                         {player.isOverseas && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-sky-400/90 text-slate-950">OVERSEAS</span>}
-                        {player.isUnder23 && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100/90 text-slate-950">U23</span>}
+                        {!player.isOverseas && player.isUncapped && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100/90 text-slate-950">Uncapped</span>}
                         {player.isUncapped && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-400/90 text-slate-950">UNCAPPED</span>}
                         {unsoldCount > 0 && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-red-400/90 text-slate-950">UNSOLD ×{unsoldCount}</span>}
                       </div>
@@ -707,7 +703,7 @@ export default function PlayerCentrePage() {
                   onChange={(e) => setNewPlayerIsU23Uncapped(e.target.checked)}
                 />
                 <label htmlFor="u23" className="text-slate-300 font-semibold cursor-pointer">
-                  Eligible as Uncapped Under-23 Player (Section 7)
+                  Uncapped local player
                 </label>
               </div>
 

@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { ArrowRightLeft, CalendarDays, Check, ChevronDown, Copy, Eye, FileSignature, Gavel, LayoutGrid, Link2, LockKeyhole, PencilLine, Plus, Settings2, Shield, Sparkles, Trash2, Users } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
 import { getSupabase } from "@/lib/supabase";
-import { colors, limits, money, signed, stamp, tabs, teams, teamName, code, useDesk, type Popup, type Tab } from "./model";
+import { viewerLink } from "@/lib/viewer";
+import { hasCompleteSquad, colors, limits, money, signed, stamp, tabs, teams, teamName, code, useDesk, type Popup, type Tab } from "./model";
 import { Actions, Badge, Crest, ModalBox, PanelTitle, Stack } from "./ui";
 import { Rules } from "./Rules";
 import { Pool } from "./Players";
@@ -55,6 +56,8 @@ function Guide(){
 export function AuctionDesk({tab}:{tab:Tab}){
   const {room,active,show,changeTab,activate}=useDesk();
   const {auctionStatus}=useAuction();
+  const xiReady=(active && auctionStatus==="Completed") || hasCompleteSquad(room);
+  if(!xiReady && tab==="Playing XIs") tab="Squads";
   const {settings:s,franchises,players,tradeOffers}=room;
   const counts=[franchises.length,players.length,players.filter(signed).length,tradeOffers.length,"4/4",players.filter(p=>p.soldToFranchiseId).length];
   return <>
@@ -73,7 +76,7 @@ export function AuctionDesk({tab}:{tab:Tab}){
     </section>
     <Guide/>
     <nav className="ad-tabs" id="ad-tabs" aria-label="Auction setup">
-      {tabs.map((t,i)=>{const Icon=icons[i];return <button key={t} aria-pressed={tab===t} onClick={()=>changeTab(t)}><Icon/>{t}{counts[i]!==undefined && <b>{counts[i]}</b>}</button>})}
+      {tabs.map((t,i)=>{if(t==="Playing XIs"&&!xiReady)return null;const Icon=icons[i];return <button key={t} aria-pressed={tab===t} onClick={()=>changeTab(t)}><Icon/>{t}{counts[i]!==undefined && <b>{counts[i]}</b>}</button>})}
     </nav>
     <div key={tab} className="ad-panel">
       {tab==="Teams"?<Teams/>:tab==="Rules"?<Rules/>:tab==="Players"?<Pool/>:tab==="Trades"?<Trades/>:<Rosters tab={tab}/>}
@@ -153,7 +156,7 @@ export function TeamDialogs({popup}:{popup:Popup}){
       <Actions label="Remove owner" onSave={remove} disabled={busy}/></ModalBox>;
   }
   if(kind!=="viewer" && kind!=="owner") return null;
-  const link=team?invites[team.id]:location.origin+"/auction?role=spectator&auction="+encodeURIComponent(room.settings.id);
+  const link=team?invites[team.id]:viewerLink(room.settings,location.origin);
   const issue=async(cancel=false)=>{
     if(!team)return;
     setBusy(true);notice("");setCopied(false);
@@ -169,6 +172,7 @@ export function TeamDialogs({popup}:{popup:Popup}){
     </div>
     {team?.isClaimed?<p>{team.ownerName}</p>:<>
       <p>{team?"Send this one-time link only to this team’s owner. It expires in 72 hours. Generating a new link replaces the previous one.":"Anyone with this link can watch the shared room without bidding."}</p>
+      {!team && room.settings.roomCode && <label className="ad-field">Viewer code<input readOnly onFocus={e=>e.target.select()} value={room.settings.roomCode}/></label>}
       {link && <label className="ad-field">Invitation link<input readOnly onFocus={e=>e.target.select()} value={link}/></label>}
       <div className="ad-actions">
         {team && link && <button className="ad-btn ad-danger" disabled={busy} onClick={()=>issue(true)}>Cancel invite</button>}

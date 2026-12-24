@@ -109,7 +109,7 @@ export default function Account() {
       <main className="ad-main">
         <div className="hd-settings">
           <button className="ad-back" onClick={home}>
-            ← Dashboard
+            ← Back to dashboard
           </button>
           <h1>Account</h1>
           <strong>{saved}</strong>

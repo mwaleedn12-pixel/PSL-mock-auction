@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { soundEngine } from "@/lib/audio";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { colors, leagueMoney, teamName } from "@/app/admin/model";
 import { Crest, Photo } from "@/app/admin/ui";
+
+import { hasClip, warmHook, playHook } from "@/lib/anthem";
 
 export function AuctionAnnouncementOverlay() {
   const {
     announcementOverlay: lot,
     authenticatedFranchiseId,
     settings,
+    highestBid,
   } = useAuction();
+  const audio = useSyncExternalStore(
+    soundEngine.subscribe,
+    () => soundEngine.isEnabled(),
+    () => false,
+  );
   const [expired, setExpired] = useState<string>();
   useEffect(() => {
     if (!lot?.expiresAt) return;
@@ -20,17 +29,26 @@ export function AuctionAnnouncementOverlay() {
     );
     return () => clearTimeout(handle);
   }, [lot]);
+  const team = lot?.franchise;
+  const enabled = settings.playTeamAnthem !== false && audio;
+  const leader = highestBid?.franchiseId;
+  useEffect(() => {
+    if (enabled && leader) warmHook(soundEngine.audioContext(), leader);
+  }, [leader, enabled]);
+  const clip = enabled && lot?.type === "sold" && hasClip(team?.id) ? team?.id : undefined;
+  useEffect(() => {
+    if (!clip || !lot?.expiresAt || lot.expiresAt <= Date.now()) return;
+    return playHook(soundEngine.audioContext(), clip, lot.expiresAt, soundEngine.isVoiceEnabled(),
+      lot.anthemClip, lot.startedAt);
+  }, [clip, lot?.id, lot?.expiresAt, lot?.anthemClip, lot?.startedAt]);
   if (
     !lot ||
     (expired && expired === lot.id) ||
     (lot.expiresAt && lot.expiresAt <= Date.now())
   )
     return null;
-  const team = lot.franchise;
   return (
-    <div
-      role="status"
-      className="hd-sale"
+    <div role="status" className="hd-sale"
       style={team ? colors(team) : undefined}
     >
       {team &&

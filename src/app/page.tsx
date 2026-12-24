@@ -136,7 +136,7 @@ export default function LandingPage() {
           franchises={INITIAL_FRANCHISES}
           onSignUp={() => navigateTo("signup")}
           onJoinTeam={() => router.push("/join")}
-          onWatchLive={() => router.push("/auction?role=spectator")}
+          onWatchLive={() => location.assign("/auction?role=spectator")}
         />
       </HammerdownFrame>
     );
@@ -148,6 +148,7 @@ export default function LandingPage() {
       onSignUp={() => navigateTo("signup")}
     >
       <HammerdownAuthPage
+        onBack={about}
         mode={adminAuthMode}
         setMode={navigateTo}
         email={adminEmail}

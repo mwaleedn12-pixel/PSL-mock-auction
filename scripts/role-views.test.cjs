@@ -207,7 +207,7 @@ app.settings.openedAt=Date.now();
 assert.match(render(Room),/Opened 0s ago/);
 const screen=render(Room,{navigation:React.createElement("nav",null,"Test tabs")});
 assert.ok(screen.indexOf("hd-scorebar")>=0 && screen.indexOf("hd-scorebar") < screen.indexOf("bid-panel"));
-assert.ok(screen.indexOf("bid-panel") < screen.indexOf("Test tabs"));
+assert.ok(screen.indexOf("hd-scorebar") < screen.indexOf("Test tabs") && screen.indexOf("Test tabs") < screen.indexOf("bid-panel"));
 assert.match(screen,/Change theme/);
 app.role="team_owner";
 app.activeFranchise=room.franchises[0];
@@ -218,6 +218,18 @@ app.bidPending=false;
 app.franchiseStatuses={[app.activeFranchise.id]:"skipped"};
 assert.match(render(Room),/Skipped/);
 assert.match(render(Room),/Bid PKR/);
+app.franchiseStatuses={};
+const originalTeam = app.activeFranchise;
+app.activeFranchise = {...originalTeam, remainingPurse: 0};
+const blocked = render(Room);
+assert.match(blocked, /Insufficient purse/);
+assert.match(blocked, /disabled=""[^>]*>Bid PKR/);
+assert.doesNotMatch(blocked, /Balance after bid|disabled=""[^>]*>Skip/);
+app.activeFranchise = originalTeam;
+app.auctionStatus="Completed";
+assert.doesNotMatch(render(Room),/LIVE LOT|Bid PKR/);
+app.auctionStatus="Live";
+console.log("PASS closed auction and insufficient purse controls");
 app.activeFranchise=undefined;
 app.role="spectator";
 assert.doesNotMatch(render(Room),/Change the queue|Finish auction|Build queue/);
@@ -225,3 +237,157 @@ app.players=[{...first,status:"sold",soldPrice:5e6,soldToFranchiseId:room.franch
 const table = render(Standings);
 assert.ok(table.indexOf("Hyderabad Kingsmen") < table.indexOf("Islamabad United"));
 console.log("PASS opening order, stale queue entries, bidding, spectator controls and squad rankings");
+
+const { RtmModal } = require("../src/components/RtmModal");
+const { AuctionAnnouncementOverlay } = require("../src/components/AuctionAnnouncementOverlay");
+assert.equal(room.franchises.length, 8);
+for (const [i, previous] of room.franchises.entries()) {
+  const leader = room.franchises[(i+1) % room.franchises.length];
+  app = { ...app, role: "team_owner", activeFranchise: previous,
+    authenticatedFranchiseId: previous.id, players: [first],
+    rtmState: { active: true, stage: "prompt_rtm", playerId: first.id,
+      originalFranchiseId: previous.id, originalFranchiseName: previous.name,
+      highestBidderFranchiseId: leader.id, highestBidderFranchiseName: leader.name,
+      initialBidAmount: 6000000, expiresAt: Date.now()+30000 } };
+  const card = render(RtmModal);
+  assert.ok(card.includes("--club:"+previous.primaryColor));
+  assert.ok(card.includes("--trim:"+previous.secondaryColor));
+  assert.ok(card.includes(previous.logo));
+  assert.match(card,/Use RTM/);
+  app.activeFranchise = leader;
+  assert.doesNotMatch(render(RtmModal), /Use RTM/);
+  app.rtmState.stage = "awaiting_raise";
+  assert.match(render(RtmModal), /Raise bid/);
+  app.role = "spectator";
+  assert.doesNotMatch(render(RtmModal), /Raise bid|Cancel RTM/);
+  app.announcementOverlay = { id: "sale", type: "sold", franchise: previous, player: first, amount: 6000000 };
+  app.authenticatedFranchiseId = undefined;
+  const sale = render(AuctionAnnouncementOverlay);
+  assert.match(sale,/Sold!/);
+  assert.doesNotMatch(sale, /iframe|youtube|<video/);
+}
+console.log("PASS 8 previous-team RTM themes, owner-only decisions, audio-only sale cards");
+
+{
+  const renderer = require("react-test-renderer");
+  const {PlayerGrid} = require("../src/app/admin/PlayerGrid");
+  const players = [first, second, {...starter[2], status:"sold",soldPrice:73500000,soldToFranchiseId:room.franchises[0].id},
+    {...starter[3],status:"unsold"}];
+  // Isolate the test renderer from the server renderer's provider above.
+  const model = require("../src/app/admin/model");
+  const originalDesk = model.useDesk;
+  model.useDesk = () => desk;
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(React.createElement(PlayerGrid, {players, watched:new Set([second.id]), liveId:first.id}));
+  });
+  const cards=()=>tree.root.findAllByType("article");
+  const press=label=>renderer.act(()=>{
+    const button = tree.root.findAllByType("button").find(b=>b.children.some(text=>typeof text==="string" && text.includes(label)));
+    assert.ok(button, label);
+    button.props.onClick();
+  });
+  assert.equal(cards().length,4);
+  for(const label of ["Available","Sold","Unsold","Live","Wishlist"]){
+    press(label);
+    assert.equal(cards().length,1);
+    if(label==="Sold") assert.match(JSON.stringify(tree.toJSON()),/PKR 7.35 Cr/);
+    if(label==="Available" || label==="Wishlist") assert.equal(cards()[0].findByType("strong").children[0], second.name);
+    press("Clear all");
+    assert.equal(cards().length,4);
+  }
+  renderer.act(()=>tree.unmount());
+  model.useDesk = originalDesk;
+  console.log("PASS live lot, sold prices, availability, wishlist and reset filters");
+}
+
+{
+  const {viewerLink,matchesViewerLink,matchesViewerInvite}=require("../src/lib/viewer");
+  const origin="https://hammerdown.test", link=viewerLink(room.settings,origin);
+  assert.equal(matchesViewerInvite("  "+room.settings.roomCode.toLowerCase()+" ",room.settings,origin),true);
+  assert.equal(matchesViewerLink(link+"#room",room.settings,origin),true);
+  for(const input of ["",origin+"/auction?role=spectator",link.replace("spectator","team_owner"),
+    link.replace("hammerdown.test","outside.test"),link+"1","WRONG"]){
+    assert.equal(matchesViewerInvite(input,room.settings,origin),false);
+  }
+  assert.equal(matchesViewerInvite(link,{...room.settings,deleted:true},origin),false);
+  const {baseline,ruleDefaults,platformCatalogue,validateDefaults}=require("../src/lib/platform");
+  const {addedPlayers,catalogue}=require("../src/data/expandedPlayers");
+  const {FULL_CATALOGUE}=require("../src/data/initialPlayers");
+  assert.equal(validateDefaults(baseline),"");
+  assert.equal(catalogue.length,FULL_CATALOGUE.length+addedPlayers.length);
+  for(const p of FULL_CATALOGUE)assert.ok(catalogue.includes(p));
+  for(const p of addedPlayers)if(p.photoUrl){
+    assert.ok(p.photoUrl.startsWith("/psl-additions/"));
+    assert.ok(fs.existsSync("public"+p.photoUrl));
+  }
+  assert.ok(validateDefaults({...baseline,players:[FULL_CATALOGUE[0]]}));
+  assert.ok(validateDefaults({...baseline,seconds:0}));
+  assert.ok(validateDefaults({...baseline,minimum:24,maximum:20}));
+  assert.equal(platformCatalogue({...baseline,hidden:[catalogue[0].id]}).length,catalogue.length-1);
+  assert.equal(ruleDefaults({...baseline,seconds:20}).timerResetSeconds,20);
+  const {hasCompleteSquad}=require("../src/app/admin/model");
+  const trial=newDraft({},"XI visibility","");
+  const {rebalance}=require("../src/app/admin/model");
+  const balanced=rebalance({...trial,franchises:[]},{...trial,settings:{...trial.settings,...ruleDefaults({...baseline,rtm:4,purse:52})}});
+  assert.ok(balanced.franchises.every(t=>t.rtmCardsLeft===4 && t.initialRtmCards===4 && t.remainingPurse===52e7));
+  trial.players=INITIAL_PLAYERS.slice(0,trial.settings.minSquadSize).map(p=>({...p,soldToFranchiseId:trial.franchises[0].id,status:"sold"}));
+  assert.ok(hasCompleteSquad(trial));
+  trial.players.pop();
+  assert.ok(!hasCompleteSquad(trial));
+  console.log("PASS invitation checks, XI threshold, platform defaults and catalogue integrity");
+}
+
+{
+  const {catalogue}=require("../src/data/expandedPlayers");
+  const {applyLocalCaps}=require("../src/data/localCaps");
+  const {Photo}=require("../src/app/admin/ui");
+  const local=name=>catalogue.find(p=>p.name===name && p.nationality==="Pakistan");
+  assert.ok(local("Abdul Qadir").isUncapped);
+  assert.ok(local("Abdul Subhan").isUncapped);
+  for(const name of ["Babar Azam","Rumman Raees","Abdullah Fazal","Mohammad Taha","Saad Baig","Maaz Sadaqat"])
+    assert.equal(local(name).isUncapped,false,name);
+  const old={...local("Abdul Subhan"),isUncapped:false};
+  assert.equal(applyLocalCaps(old).isUncapped,true);
+  assert.equal(applyLocalCaps({...old,capStatusEdited:true}).isUncapped,false);
+  assert.equal(applyLocalCaps({...old,isOverseas:true}).isUncapped,false);
+  assert.equal(applyLocalCaps({...old,name:"Custom name"}).isUncapped,false);
+  assert.match(render(Photo,{p:{...old,photoUrl:""}}),/illustrated cricket kit/);
+  assert.match(render(Photo,{p:old}),/<img/);
+  assert.doesNotMatch(render(Photo,{p:old}),/illustrated cricket kit/);
+  const imported=catalogue.filter(p=>p.id.startsWith("psl-list-") && p.photoUrl);
+  assert.ok(imported.length);
+  for(const player of imported){
+    const saved={...player,photoUrl:""};
+    assert.ok(render(Photo,{p:saved}).includes(player.photoUrl),player.name);
+    assert.match(render(Photo,{p:{...saved,photoUrl:"/my-kit.webp"}}),/my-kit\.webp/);
+    assert.match(render(Photo,{p:{...saved,nationality:"Other"}}),/illustrated cricket kit/);
+    assert.match(render(Photo,{p:{...saved,name:"Custom name"}}),/illustrated cricket kit/);
+  }
+  console.log("PASS local cap status, player overrides and missing portrait fallback");
+}
+
+async function testOverview(){
+  const db = require("../src/lib/supabase");
+  const original = db.getSupabase;
+  const renderer = require("react-test-renderer");
+  const {Overview}=require("../src/app/admin/Overview");
+  const requests=[];
+  db.getSupabase=()=>({rpc:async(fn,args)=>{
+    requests.push([fn,args.page_index]);
+    return {data:{users:11,confirmed:9,owners:7,hosts:2,auctions:6,live:1,average:4.5,ratings:7,
+      reviews:[{name:"Owner",rating:4,role:"Owner",body:"Review page "+args.page_index,
+        submitted_at:"2026-11-01",featured:true}]}};
+  }});
+  let tree;
+  try{
+    await renderer.act(async()=>{tree=renderer.create(React.createElement(Overview))});
+    assert.match(JSON.stringify(tree.toJSON()),/Review page 0/);
+    const next=tree.root.findAllByType("button").find(b=>b.children.includes("Next "));
+    await renderer.act(async()=>{next.props.onClick()});
+    assert.match(JSON.stringify(tree.toJSON()),/Review page 1/);
+    assert.deepEqual(requests,[["psl_platform_overview",0],["psl_platform_overview",1]]);
+    console.log("PASS Super Admin metrics, review content and pagination");
+  }finally{tree?.unmount();db.getSupabase=original}
+}
+testOverview().catch(e=>{console.error(e);process.exitCode=1});

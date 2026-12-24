@@ -31,7 +31,9 @@ export function linkHistory(players: Player[], rows: Rows) {
   for (const row of rows) {
     const player = row.playerId
       ? byId.get(row.playerId)
-      : byName.get(clean(row.name));
+      : byName.get(clean(row.name)) ?? (rows === defaults
+          ? byId.get(FULL_CATALOGUE.find(p=>clean(p.name)===clean(row.name) && p.previousFranchiseId===row.team)?.id || "")
+          : undefined);
     if (player) links.set(player.id, row);
   }
   return links;

@@ -37,7 +37,7 @@ assert.deepEqual(
   ),
   [119, 82, 51, 57],
 );
-assert.equal(rows.filter((p) => p.isUncapped).length, 34);
+assert.equal(rows.filter((p) => p.isUncapped).length, 68);
 assert.equal(rows.filter((p) => p.isOverseas).length, 148);
 assert.equal(rows.filter((p) => p.photoUrl).length, 305);
 for (const r of FULL_CATALOGUE) {
@@ -55,7 +55,7 @@ for (const r of FULL_CATALOGUE) {
   }
 }
 console.error(
-  "PASS 309 of 322 players, 305 photos, four price tiers, 148 overseas, 34 uncapped.",
+  "PASS 309 of 322 players, 305 photos, four price tiers, 148 overseas, 68 uncapped.",
   Object.values(PSL_11_SQUADS).flat().length,
   "historical records,",
   rows.filter((p) => p.lastPSLPrice).length,

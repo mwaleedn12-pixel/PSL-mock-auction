@@ -1,5 +1,6 @@
 "use client";
 
+import {PlayerPortrait} from "@/components/PlayerPortrait";
 import React, { useState } from "react";
 import { useAuction } from "@/context/AuctionContext";
 import { formatPKR } from "@/lib/rules";
@@ -96,14 +97,7 @@ export const UpcomingQueueShowcase: React.FC = () => {
                   {/* Photo with Kit Badge */}
                   <div className="relative h-40 w-full bg-slate-900 overflow-hidden">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={player.photoUrl}
-                      alt={player.name}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = "https://images.icc-cricket.com/image/upload/t_player-headshot-portrait-lg-webp/prd/assets/players/generic/colored/69957.png";
-                      }}
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                    />
+                    <PlayerPortrait player={player} alt={player.name} className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"/>
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-90" />
 
                     {/* Top Right: Watchlist + Info Badge */}

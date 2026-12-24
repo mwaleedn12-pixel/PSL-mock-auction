@@ -1,12 +1,14 @@
 import { type FormEventHandler, type InputHTMLAttributes, useState } from "react";
 import { InfoLink } from "./HammerdownFrame";
 import { HammerdownArtwork } from "@/components/HammerdownArtwork";
-import { AlertCircle, ArrowRight, CheckCircle, Eye, EyeOff, LockKeyhole, Mail, Phone, UserRound, Zap, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, ArrowRight, CheckCircle, Eye, EyeOff, LockKeyhole, Mail, Phone, UserRound, Zap, Ticket, Radio, type LucideIcon } from "lucide-react";
 
 export type HammerdownAuthMode = "login" | "signup" | "forgot";
 
 type HammerdownAuthPageProps = {
   invitedTeam?:string;
+  onBack?:()=>void;
   mode: HammerdownAuthMode;
   setMode: (mode: HammerdownAuthMode) => void;
   email: string;
@@ -57,7 +59,7 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
   const signup = mode === "signup";
   const login = mode === "login";
   return (
-    <main className="hd-layout">
+    <main className="hd-layout" data-access={mode}>
       <section className="hd-story" aria-label="Hammerdown cricket auctions">
         <p className="hd-tagline">Build your <span>XI</span></p>
         <p className="hd-sports">HAMMERDOWN CRICKET AUCTIONS</p>
@@ -75,8 +77,13 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
 
       <section className="hd-access" aria-labelledby="hd-title">
         <div key={mode} className="hd-card">
-          <div className="hd-pass"><span><Zap size={23} strokeWidth={1.6} /></span>HAMMERDOWN ACCOUNT</div>
-          <span className="hd-kicker">{signup ? "NEW HERE?" : login ? "ACCOUNT ACCESS" : "ACCOUNT RECOVERY"}</span>
+          <button className="hp-access-back" type="button" disabled={loading}
+            onClick={()=>login || props.invitedTeam && signup ? props.onBack?.() : setMode("login")}>
+            ← Back to {props.invitedTeam && (signup||login)?"invitation":login?"home":"sign in"}
+          </button>
+          <div className="hd-pass"><span><Zap size={19} strokeWidth={1.8} /></span>
+            {signup ? "CREATE ACCOUNT" : login ? "ACCOUNT ACCESS" : "ACCOUNT RECOVERY"}
+          </div>
           <h1 id="hd-title">{props.invitedTeam && mode !== "forgot" ? "Own "+props.invitedTeam : signup ? "Sign up" : login ? "Welcome back" : "Reset password"}<span>.</span></h1>
           <p className="hd-description">{props.invitedTeam && mode !== "forgot" ? "Use your private invitation to join the auction.":signup ? "Create a league, join a team by invitation or follow live bids."
             : login ? "Sign in to manage your squad or host an auction."
@@ -109,7 +116,12 @@ export function HammerdownAuthPage(props: HammerdownAuthPageProps) {
               {login ? "Sign up" : "Sign in"} <ArrowRight size={14} />
             </button>
           </div>
-          {login && <p className="hd-private">Admin access · Sign in with your private account.</p>}
+          {login && !props.invitedTeam && (
+            <nav className="hd-entry" aria-label="Auction access">
+              <Link href="/join" prefetch={false}><Ticket size={19} /><span>Join a team<small>Paste invitation</small></span></Link>
+              <a href="/auction?role=spectator"><Radio size={19} /><span>Watch live<small>Link or code</small></span></a>
+            </nav>
+          )}
         </div>
       </section>
     </main>

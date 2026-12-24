@@ -16,7 +16,7 @@ import { PlayerGrid } from "./PlayerGrid";
 import { HistoryPanel, HistoryDialog } from "./History";
 import { iplPlayers, isIPL, currency } from "@/data/ipl";
 import {leagueMoney} from "./model";
-import { INITIAL_PLAYERS, FULL_CATALOGUE } from "@/data/initialPlayers";
+import { catalogue as pslCatalogue } from "@/data/expandedPlayers";
 
 import type { Player, PlayerRole } from "@/types/auction";
 import {
@@ -29,10 +29,6 @@ import {
   type Popup,
 } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Photo } from "./ui";
-
-const pslCatalogue = [...FULL_CATALOGUE].sort((a, b) =>
-  a.name.localeCompare(b.name),
-);
 
 const styles = [
   "Right-arm fast",
@@ -47,14 +43,15 @@ const styles = [
 const shots = "image/jpeg,image/png,image/webp";
 function CatalogueTitle() {
   const ipl = isIPL(useDesk().room.settings);
-  const catalogue=ipl?iplPlayers:pslCatalogue;
+  const custom=useDesk().catalogue;
+  const catalogue=ipl?iplPlayers:custom || pslCatalogue;
   return (
     <span className="ad-line">
       <span className="ad-stack">
         {catalogue.slice(0, 3).map((p) => (
           <Photo key={p.id} p={p} />
         ))}
-        <Badge>+{catalogue.length - 3}</Badge>
+        {catalogue.length>3 && <Badge>+{catalogue.length - 3}</Badge>}
       </span>
       <span>
         <strong>{ipl?"TATA IPL 2027":"HBL PSL 12"}</strong>
@@ -74,7 +71,7 @@ function entry(p: Player, money: (n:number)=>string) {
         <strong>{p.name}</strong>
         <small>
           {roles[p.primaryRole]} {p.primaryRole} · {p.nationality}{" "}
-          {p.isOverseas ? "✈" : ""}
+          {p.isOverseas ? "✈" : p.isUncapped ? <span className="hp-uncapped">✦ Uncapped</span> : ""}
         </small>
         {p.lastPSLTeam && (
           <small>
@@ -94,7 +91,8 @@ function Browser() {
     locked,
   } = useDesk();
   const ipl = isIPL(settings);
-  const catalogue=ipl?iplPlayers:pslCatalogue;
+  const custom=useDesk().catalogue;
+  const catalogue=ipl?iplPlayers:custom || pslCatalogue;
   const existing = new Set(players.map(identity));
   const pool = catalogue.filter((p) => !existing.has(identity(p)));
   const [query, search] = useState("");
@@ -102,7 +100,7 @@ function Browser() {
   const [limit,more]=useState(36);
   const [marked, tick] = useState(
     () =>
-      new Set(pool.filter((p) => ipl || INITIAL_PLAYERS.includes(p)).map((p) => p.id)),
+      new Set(pool.map((p) => p.id)),
   );
   const filtered = pool.filter(
     (p) =>
@@ -151,17 +149,9 @@ function Browser() {
         />
         <button
           className="ad-btn"
-          onClick={() =>
-            tick(
-              new Set(
-                pool
-                  .filter((p) => ipl || INITIAL_PLAYERS.includes(p))
-                  .map((p) => p.id),
-              ),
-            )
-          }
+          onClick={() => tick(new Set(pool.map((p) => p.id)))}
         >
-          {ipl?"IPL · "+iplPlayers.length:"PSL 12 · 309"}
+          {ipl?"IPL · "+iplPlayers.length:"PSL · "+catalogue.length}
         </button>
         <button className="ad-btn" onClick={() => select(filtered, true)}>
           ✓ Tick all
@@ -366,6 +356,7 @@ function PlayerForm({ player }: { player?: Player }) {
       primaryRole: role,
       nationality: country.trim(),
       isUncapped: uncapped,
+      capStatusEdited: true,
       isOverseas: !(isIPL(settings)?/^ind(ia)?$/i:/^pak(istan)?$/i).test(country.trim()),
       basePrice: price,
       currentPrice: price,
@@ -532,6 +523,7 @@ function PlayerForm({ player }: { player?: Player }) {
 
 function Import({ photos = false }: { photos?: boolean }) {
   const {
+    canFillPhoto,
     room: { players, settings },
     save,
     notice,
@@ -593,13 +585,13 @@ function Import({ photos = false }: { photos?: boolean }) {
       if (photos) {
         for (const file of Array.from(files)) {
           const key = file.name.replace(/\.[^.]+$/, "").toLowerCase();
-          const p = players.find((p) =>
-            [p.name.toLowerCase(), p.id.toLowerCase()].includes(key),
-          );
-          if (p) next.push({ ...p, photoUrl: await readPhoto(file) });
+          const matches = players.filter(p=>[p.name.toLowerCase(),p.id.toLowerCase()].includes(key));
+          const p = matches.length===1 ? matches[0] : undefined;
+          if (p && (!canFillPhoto || canFillPhoto(p)) && !next.some(row=>row.id===p.id))
+            next.push({ ...p, photoUrl: await readPhoto(file) });
         }
         if (!next.length)
-          throw Error("Use the full player name or ID as each filename.");
+          throw Error(canFillPhoto?"No missing photos matched. Use a new player’s unique ID as the filename.":"Use a unique player name or ID as each filename.");
       } else {
         if (!/\.(csv|xlsx)$/i.test(files[0].name))
           throw Error("Choose an Excel (.xlsx) or CSV file.");
@@ -651,6 +643,7 @@ function Import({ photos = false }: { photos?: boolean }) {
   };
   return (
     <ModalBox wide title={photos ? "Upload photos" : "Import Excel or CSV"}>
+      {photos && canFillPhoto && <p>Only new players without a picture can be matched. Existing photos are skipped.</p>}
       <div className={photos ? "" : "ad-upload"}>
         <label
           className="ad-drop"

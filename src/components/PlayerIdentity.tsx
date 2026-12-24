@@ -5,6 +5,10 @@ import type { Player } from "@/types/auction";
 
 // Cricket sides use their own flags, including England and Scotland.
 const nations: Record<string, [string, string, string, string?]> = {
+  "belgium": ["be","#171926","#ffe154","#ef3340"],
+  "italy": ["it","#008c54","#ffffff","#e53744"],
+  "malawi": ["mw","#161916","#e72d3b","#00a747"],
+  "rwanda": ["rw","#00a1de","#fad201","#20603d"],
   "malaysia": ["my", "#153d88", "#e62636", "#ffce25"],
   "pakistan": ["pk", "#05965a", "#ffffff"],
   "australia": ["au", "#2354ba", "#ee304a", "#ffffff"],
