@@ -525,6 +525,10 @@
 @keyframes hd-enter { from { opacity: 0; transform: translateY(var(--lift,24px)); } to { opacity: 1; transform: translateY(0); } }
 .hd-copy { --lift: 26px; animation: hd-enter .7s ease-out backwards; }
 .hd-card { --lift: 20px; animation: hd-enter .65s .15s ease-out backwards; }
+@media (max-width: 760px) {
+  .hd-auth .hd-card { animation: hd-access-in .24s ease-out; }
+  @keyframes hd-access-in { from { transform: translateY(8px); } to { transform: translateY(0); } }
+}
 .hd[data-motion=on] .hd-observed [data-reveal]:not(.hd-in,:focus-within) { opacity: 0; transform: translateY(24px); }
 .hd-in { animation: hd-enter .6s var(--delay,0ms) ease-out backwards; }
 .hd[data-motion=off] *, .hd [data-reveal]:focus-within { animation: none; }

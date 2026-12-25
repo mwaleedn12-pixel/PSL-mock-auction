@@ -32,7 +32,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   sync(admin,viewer);
   sync(admin,viewer,iu);
   sync(admin,iu,{...iu,ready:true});
-  assert.equal(view.people,3);
+  assert.equal(view.people,2,"a second tab on one franchise is still one owner");
   assert.ok(view.ready.has("iu"));
   sync(admin,iu);
   assert.equal(view.visits.length,2);

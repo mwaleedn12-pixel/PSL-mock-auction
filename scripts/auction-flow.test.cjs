@@ -17,6 +17,7 @@ process.env.NEXT_PUBLIC_SALE_CLIPS="iu-01,iu-02"
 const {newDraft}=require('../src/app/admin/model')
 const file=require.resolve('../src/context/AuctionContext')
 const js=compile(file), db=new PGlite()
+const isolated=process.argv.includes("--isolated")
 const users=[], roots=[], sockets=[], times=[]
 const ids=process.argv.includes("--auth-ids")?JSON.parse(fs.readFileSync("build/auction-qa/ids.json")):Array.from({length:8},()=>crypto.randomUUID())
 assert.equal(new Set(ids).size,8)
@@ -32,7 +33,7 @@ const until=async(check,label,ms=4500)=>{
  const end=Date.now()+ms
  while(!check()){if(Date.now()>end)throw Error("Timeout "+label);await sleep(12)}
 }
-const read=async()=>(await db.query('select state from psl_auction_rooms')).rows[0].state
+const read=async()=>(await db.query(isolated?"select state||jsonb_build_object('revision',revision) state from hd_rooms":'select state from psl_auction_rooms')).rows[0].state
 async function relay(){
  const data=await read()
  renderer.unstable_batchedUpdates(()=>sockets.forEach(socket=>{if(socket.online)socket.event({new:{state:structuredClone(data)}})}))
@@ -45,7 +46,7 @@ function mount(i) {
   auth:{onAuthStateChange(fn){fn('INITIAL_SESSION',user);return {data:{subscription:{unsubscribe(){}}}}}},
   from(table){return {select(){return this},eq(){return this},
     maybeSingle:async()=>({data:table==="psl_user_roles"?profile:(await db.query("select watchlists from psl_private_team_state where franchise_id=$1",[profile.franchise_id])).rows[0]}),
-    order:async()=>({data:(await db.query("select * from psl_auction_owner_messages order by created_at desc")).rows})}},
+    order:()=>table==="hd_chat"?{limit:async()=>({data:[]})}:db.query("select * from psl_auction_owner_messages order by created_at desc").then(result=>({data:result.rows}))}},
   channel(name){return {on(type,config,fn){
     if(config.table==="psl_auction_rooms")socket.event=fn
     if(config.table==="psl_auction_owner_messages")socket.message=fn
@@ -72,6 +73,33 @@ function mount(i) {
  }
  const api={isSupabaseConfigured:()=>true,getSupabase:()=>client,fetchRemoteAuctionState:read,recordSupabaseBid:async()=>{},
  saveRemoteAuctionState:async data=>{assert.equal(i,8);await db.query("update psl_auction_rooms set state=$1",[JSON.stringify(data)]);await relay();return true}}
+ if(isolated){
+  const r=state.settings.id
+  Object.assign(api,{scoped:true,DEFAULT_ROOM_ID:r,roomRow:row=>row.state,
+   scopedProfile:async()=>({data:profile}),
+   saveRemoteAuctionState:async(data,id,expected)=>{
+    const result=await client.rpc("hd_save",{p_room_id:id,p_state:data,expected})
+    if(result.error)console.log(result.error.message)
+    return !result.error
+   }})
+  client.rpc=async(fn,p)=>{
+    try{
+      await db.transaction(async tx=>{
+        await tx.query("select set_config('test.uid',$1,true)",[ids[i]||host])
+        if(fn==="hd_save")await tx.query("select hd_save($1,$2,$3)",[p.p_room_id,JSON.stringify(p.p_state),p.expected])
+        else if(fn==="hd_step")await tx.query("select hd_step($1,$2,$3,$4,$5)",[p.r,p.action,p.amount,p.deadline,p.player])
+        else throw Error(fn)
+      })
+      await relay();return {}
+    }catch(error){return {error}}
+  }
+  const channel=client.channel
+  client.channel=name=>{
+    const ch=channel(name),on=ch.on
+    ch.on=function(type,config,fn){return on.call(ch,type,{...config,table:config.table==="hd_rooms"?"psl_auction_rooms":config.table},fn)}
+    return ch
+  }
+ }
  const mod=new Module(file,module)
  mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file))
  mod.require=id=>id==="@/lib/supabase"?api:require(id)
@@ -95,6 +123,12 @@ async function main(){
  await db.exec(fs.readFileSync("supabase/rtm.sql","utf8"))
  await db.query("insert into psl_auction_rooms values ('psl12-main',$1)",[JSON.stringify(state)])
  for (let i=0;i<8;i++)await db.query("insert into psl_user_roles values($1,'team_owner',$2,$3)",[ids[i],clubs[i].id,"Test "+i])
+ if(isolated){
+   await db.exec(require("./build-rooms.cjs")())
+   await db.query("select set_config('test.uid',$1,false)",[host])
+   await db.query("select hd_create($1)",[JSON.stringify(state)])
+   await db.query("insert into hd_seats(room_id,user_id,franchise_id,display_name,role) select $1,user_id,franchise_id,display_name,role from psl_user_roles where role='team_owner'",[state.settings.id])
+ }
  global.location={pathname:'/auction',search:''}
  global.localStorage=global.sessionStorage={getItem:()=>null,setItem:()=>{}}
  global.window={location,setInterval,clearInterval,setTimeout,addEventListener(){},removeEventListener(){}}
@@ -110,6 +144,28 @@ async function main(){
  await sync(u=>u.auctionStatus==="Live","start")
  admin().openRun([one.id,two.id])
  await sync(u=>u.currentPlayer?.id===one.id,"opening")
+ if(isolated){
+   const race=await Promise.all([users[2].placeBid(),users[3].placeBid()])
+   assert.equal(race.filter(v=>v.success).length,1,JSON.stringify(race))
+   await sync(u=>u.currentBids.length===1,"atomic race")
+   assert.ok((await users[1].placeBid()).success)
+   await sync(u=>u.currentBids.length===2,"second bid")
+   admin().finalizePlayer(true)
+   await sync(u=>u.rtmState?.stage==="prompt_rtm","start RTM")
+   sockets[8].online=false
+   assert.equal(await users[0].respondRtm("exercise"),"")
+   await sync(u=>u.role==="admin"||u.rtmState?.stage==="awaiting_raise","exercise while host offline")
+   assert.equal(await users[1].respondRtm("hold"),"")
+   await sync(u=>u.role==="admin"||u.rtmState?.stage==="rtm_decision","hold while host offline")
+   await db.exec("update hd_rooms set state=jsonb_set(state,'{rtmState,expiresAt}','1'); select hd_tick()")
+   await relay()
+   await sync(u=>u.role==="admin"||u.announcementOverlay?.type==="sold","offline host")
+   sockets[8].online=true
+   await admin().refreshAuction()
+   await sync(u=>u.currentPlayer?.soldToFranchiseId===clubs[1].id,"resync sold")
+   console.log("PASS 10 clients on isolated room SQL, simultaneous bids, RTM, host offline and reconnect")
+   return
+ }
  users[0].toggleWatchlist(clubs[0].id,one.id)
  await until(()=>users[0].watchlists.length===1,"add wishlist")
  assert.equal(await users[0].editTarget({...users[0].watchlists[0],notes:"private test",maxIntendedBid:7000000}),true)

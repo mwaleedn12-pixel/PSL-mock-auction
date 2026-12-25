@@ -94,7 +94,7 @@ function PlayerCard() {
           <circle cx="93" cy="95" r="65" fill="var(--card-glow)" opacity=".14" />
           <path d="M-10 146 123 -8H146L-10 184Z" fill="white" opacity=".13" />
           <g transform="translate(29 31) scale(.245)" clipPath="url(#hd-portrait)">
-            <image href="/hammerdown/babar-azam.png" width="390" height="512" />
+            <image href="/hammerdown/babar-azam.webp" width="390" height="512" />
           </g>
           <rect y="134" width="154" height="32" fill="url(#hd-fade)" />
         </g>

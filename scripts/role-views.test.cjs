@@ -283,6 +283,7 @@ for (const [i, previous] of room.franchises.entries()) {
   assert.match(card,/Use RTM/);
   app.role="admin";
   assert.equal(render(RtmModal),"");
+  assert.doesNotMatch(render(Room),/rtm-sheet|Cancel RTM|Use RTM/);
   app.role="team_owner";
   app.activeFranchise = leader;
   assert.equal(render(RtmModal),"");

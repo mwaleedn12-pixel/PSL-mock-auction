@@ -231,7 +231,7 @@ export function HammerdownFrame({
       className="hd-motion"
       aria-pressed={moving}
       disabled={reduced}
-      aria-label={reduced ? "Motion disabled by device settings" : "Motion"}
+      aria-label={reduced ? "Motion off by device settings" : moving ? "Motion on" : "Motion off"}
       onClick={toggleMotion}
     >
       <Asterisk size={17} strokeWidth={1.5} />

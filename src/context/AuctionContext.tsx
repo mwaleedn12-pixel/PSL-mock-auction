@@ -33,6 +33,7 @@ import {
   saveRemoteAuctionState,
   recordSupabaseBid,
   DEFAULT_ROOM_ID,
+  scoped, scopedProfile, roomRow,
 } from "@/lib/supabase";
 import { applyLocalCaps } from "@/data/localCaps";
 import { RealtimeChannel } from "@supabase/supabase-js";
@@ -206,7 +207,7 @@ const DEFAULT_SETTINGS: AuctionSettings = {
   unsoldDiscountPercent: 0,
 };
 
-const STORAGE_KEY = "psl_12_mock_auction_state_v3";
+const STORAGE_KEY = "psl_12_mock_auction_state_v3"+(scoped?":"+DEFAULT_ROOM_ID:"");
 const AUTH_SESSION_KEY = "psl_12_mock_auction_session_auth_v3";
 
 const AuctionContext = createContext<AuctionContextType | undefined>(undefined);
@@ -357,6 +358,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     state.timerExpiresAt,state.isTimerRunning,state.announcementOverlay,(state.messages as AuctionMessage[]|undefined)?.filter(m=>m.channel==="spectators")
   ]);
   const receiveRoom = useCallback((state: Record<string, unknown>) => {
+    if(scoped && ((state.settings as AuctionSettings)?.id!==DEFAULT_ROOM_ID ||
+       Number(state.revision)<Number(remoteRoom.current?.revision)))return;
 
     remoteReady.current=true;
     remoteRoom.current=state;
@@ -385,13 +388,18 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const update=move.type==="chat"
         ? {...snapshot,messages:[...((snapshot.messages || []) as AuctionMessage[]),move.message]}
         : ownerMove(snapshot,move);
-      const {error}=await client.rpc("psl_save_auction_state",{p_room_id:DEFAULT_ROOM_ID,p_state:update});
+      const {revision,...body}=update as Record<string,unknown>;
+      const {error}=await client.rpc(scoped?"hd_save":"psl_save_auction_state",{
+        p_room_id:DEFAULT_ROOM_ID,p_state:body,...(scoped?{expected:revision}:{})});
       if(error){
         const fresh=await fetchRemoteAuctionState();
         if(fresh && remoteRoom.current===snapshot) receiveRoom(fresh);
         return fail(error.message.includes("history") ? "A newer bid arrived. Check the latest price and try again." : error.message);
       }
-      if(remoteRoom.current===snapshot)receiveRoom(update);
+      if(remoteRoom.current===snapshot){
+        const fresh=scoped?await fetchRemoteAuctionState():update;
+        if(fresh)receiveRoom(fresh);
+      }
       if(move.type==="bid")void recordSupabaseBid(move.bid);
       return {success:true,message:"Confirmed"};
     } catch(error) {
@@ -405,9 +413,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const ownerAction = async (command:Record<string, unknown>) => {
     const client=getSupabase();
     if(!client || role!=="team_owner" || !authenticatedFranchiseId) return "Only team owners can do this.";
-    const {data,error}=await client.rpc("psl_owner_action",{command:{...command,room:settings.id}});
+    const {data,error}=await client.rpc(scoped?"hd_owner":"psl_owner_action",{command:{...command,room:settings.id}});
     if(error) return error.message;
-    receiveRoom(data);
+    const confirmed=scoped?await fetchRemoteAuctionState():data;
+    if(confirmed)receiveRoom(confirmed);
     return "";
   };
 
@@ -439,13 +448,13 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const localState = isSupabaseConfigured()
           ? { ...stateToSave, watchlists: [], messages: messages.filter((message) => message.channel === "spectators") }
           : stateToSave;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
+        if(!scoped)localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
       } catch {}
 
       // Supabase cloud persistence (debounced to prevent flooding)
       // Owners and viewers never publish snapshots. Avoid serializing the
       // entire catalogue twice per incoming bid on their devices.
-      if (role !== "admin") return;
+      if (role !== "admin" || (scoped && (!DEFAULT_ROOM_ID || settings.id!==DEFAULT_ROOM_ID))) return;
       const key = fingerprint(stateToSave);
       if (isSupabaseConfigured() && remoteReady.current && key!==lastShared.current) {
         lastShared.current=key;
@@ -457,10 +466,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           watchlists: [],
           messages: messages.filter((message) => message.channel === "spectators"),
         };
+        const revision=remoteRoom.current?.revision as number|undefined;
         supabaseSaveTimeoutRef.current = setTimeout(() => {
           supabaseSaveTimeoutRef.current=null;
           saveInFlight.current++;
-          void saveRemoteAuctionState(publicState).then(async ok=>{
+          void saveRemoteAuctionState(publicState,DEFAULT_ROOM_ID,revision).then(async ok=>{
+            if(scoped && ok && lastShared.current===key){
+              const fresh=await fetchRemoteAuctionState();
+              if(fresh && lastShared.current===key)receiveRoom(fresh);
+            }
             if(!ok && lastShared.current===key){
               const fresh=await fetchRemoteAuctionState();
               if(lastShared.current!==key)return;
@@ -521,7 +535,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       // 2. Load shared room state from LocalStorage
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = scoped?null:localStorage.getItem(STORAGE_KEY);
           if (saved) {
         try {
           const parsed = JSON.parse(saved);
@@ -635,7 +649,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
               return;
             }
-            const { data: profile, error } = await client.from("psl_user_roles")
+            const { data: profile, error } = scoped?await scopedProfile(client,userId):await client.from("psl_user_roles")
               .select("role, franchise_id, display_name")
               .eq("user_id", userId)
               .maybeSingle();
@@ -672,9 +686,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               const snapshot=privateVersion;
               const listSnapshot=listVersion.current;
               const [inbox,team]=await Promise.all([
-                client.from("psl_auction_owner_messages").select("*").order("created_at",{ascending:false}),
+                scoped?client.from("hd_chat").select("*").eq("room_id",DEFAULT_ROOM_ID).order("created_at",{ascending:false}).limit(200)
+                  :client.from("psl_auction_owner_messages").select("*").order("created_at",{ascending:false}),
                 lists && profile.role==="team_owner" && profile.franchise_id
-                  ? client.from("psl_private_team_state").select("watchlists").eq("franchise_id",profile.franchise_id).maybeSingle()
+                  ? (scoped?client.from("hd_lists").select("watchlists").eq("room_id",DEFAULT_ROOM_ID)
+                    :client.from("psl_private_team_state").select("watchlists")).eq("franchise_id",profile.franchise_id).maybeSingle()
                   : null,
               ]);
               if(version!==authVersion || inbox.error || team?.error)return false;
@@ -694,8 +710,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               setFranchises((current) => current.map((team) => team.id === profile.franchise_id
                 ? { ...team, isClaimed: true, ownerName: profile.display_name || team.ownerName }
                 : team));
-              const { data: privateData,error:listError } = await client.from("psl_private_team_state")
-                .select("watchlists").eq("franchise_id", profile.franchise_id).maybeSingle();
+              const { data: privateData,error:listError } = await (scoped?client.from("hd_lists").select("watchlists").eq("room_id",DEFAULT_ROOM_ID)
+                :client.from("psl_private_team_state").select("watchlists")).eq("franchise_id", profile.franchise_id).maybeSingle();
               if (version !== authVersion) return;
               if(!writingList.current)setWatchlists((privateData?.watchlists as WatchlistItem[] | undefined) || []);
               privateStateLoadedRef.current = !listError;
@@ -704,7 +720,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             setAuthReady(true);
             if (privateChannelRef.current) privateChannelRef.current.unsubscribe();
             const privateChannel = client.channel(`psl_private_room_${profile.role === "team_owner" ? profile.franchise_id : "auctioneer"}`)
-              .on("postgres_changes", { event: "*", schema: "public", table: "psl_auction_owner_messages" }, (payload) => {
+              .on("postgres_changes", { event: "*", schema: "public", table: scoped?"hd_chat":"psl_auction_owner_messages",
+                ...(scoped?{filter:"room_id=eq."+DEFAULT_ROOM_ID}:{}) }, (payload) => {
                 if(version!==authVersion)return;
                 privateVersion++;
                 if (payload.eventType === "INSERT" && payload.new) {
@@ -716,7 +733,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               });
             if (profile.role === "team_owner" && profile.franchise_id) {
               privateChannel.on("postgres_changes", {
-                event: "*", schema: "public", table: "psl_private_team_state", filter: `franchise_id=eq.${profile.franchise_id}`,
+                event: "*", schema: "public", table: scoped?"hd_lists":"psl_private_team_state", filter: scoped?"room_id=eq."+DEFAULT_ROOM_ID:`franchise_id=eq.${profile.franchise_id}`,
               }, (payload) => {
                 if(version!==authVersion)return;
                 privateVersion++;
@@ -744,6 +761,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }, 0);
           });
           authSubscription = authChange.subscription;
+          if(scoped && !DEFAULT_ROOM_ID){
+            setRoomLoaded(true);
+            setSettings(s=>({...s,deleted:true}));
+            return ()=>{authVersion++;authSubscription?.unsubscribe();privateChannelRef.current?.unsubscribe();window.removeEventListener("storage",handleStorageEvent)};
+          }
 
           // Reconcile after a suspended tab or websocket reconnect. A response
           // must never replace a newer event or a local edit made during fetch.
@@ -768,7 +790,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }
             remoteReady.current=true;
             setRoomIssue("");
-            if(state?.settings && fingerprint(state)!==before)receiveRoom(state);
+            if(state?.settings && (fingerprint(state)!==before || scoped))receiveRoom(state);
+            else if(scoped && !state)setSettings(s=>({...s,deleted:true}));
             return !!state?.settings;
           };
           reloadShared.current=refreshRoom;
@@ -783,7 +806,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           window.addEventListener("online",refreshWhenVisible);
           // When websockets drop, owners and viewers can still follow the room via HTTP.
           const fallback=window.setInterval(()=>{
-            if(subscribed || disposed || polling || document.hidden || location.pathname!=="/auction" || submitting.current)return;
+            if((subscribed && !(scoped && new URLSearchParams(location.search).get("role")==="spectator")) || disposed || polling || document.hidden || location.pathname!=="/auction" || submitting.current)return;
             polling=true;
             void refreshRoom().finally(()=>{polling=false;});
           },3000);
@@ -796,7 +819,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           void refreshRoom();
 
           // Join realtime channel
-          const channel = client.channel("psl_live_auction_channel", {
+          const channel = client.channel(scoped?"hd-live:"+DEFAULT_ROOM_ID:"psl_live_auction_channel", {
             config: { broadcast: { self: false } },
           });
 
@@ -806,7 +829,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               {
                 event: "*",
                 schema: "public",
-                table: "psl_auction_rooms",
+                table: scoped?"hd_rooms":"psl_auction_rooms",
                 filter: `room_id=eq.${DEFAULT_ROOM_ID}`,
               },
               (payload) => {
@@ -819,7 +842,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 if (payload.new && (payload.new as { state?: Record<string, unknown> }).state) {
                   generation++;
                   setRoomLoaded(true);
-                  receiveRoom((payload.new as { state: Record<string, unknown> }).state);
+                  receiveRoom(scoped?roomRow(payload.new as {state:Record<string,unknown>;revision:number}):(payload.new as { state: Record<string, unknown> }).state);
                 }
               }
             )
@@ -897,7 +920,10 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [auctionStatus, currentPlayer, currentBids, franchises]);
 
   useEffect(() => {
-    if (!announcementOverlay) return;
+    if (!announcementOverlay) {
+      soundEngine.endAnthem();
+      return;
+    }
     if (announcementOverlay.expiresAt && announcementOverlay.expiresAt <= Date.now()) return;
     const saleId = announcementOverlay.id || `${announcementOverlay.player.id}:${announcementOverlay.franchise?.id}:${announcementOverlay.amount}`;
     if (lastCelebratedSaleRef.current === saleId) return;
@@ -926,7 +952,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!client) return { success: false, message: "Secure accounts require Supabase to be configured." };
     const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
     if (error || !data.user) return { success: false, message: error?.message || "Sign-in failed." };
-    const { data: profile, error: profileError } = await client
+    const { data: profile, error: profileError } = scoped?await scopedProfile(client,data.user.id):await client
       .from("psl_user_roles")
       .select("role, franchise_id, display_name")
       .eq("user_id", data.user.id)
@@ -997,7 +1023,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (data.session) sendWelcome(data.session.access_token);
       if (!data.session) return { success: false, message: "Confirm your email, then reopen your invitation and sign in to claim your team." };
     }
-    const { data: franchiseId, error: claimError } = await client.rpc("psl_claim_franchise", {
+    const { data: franchiseId, error: claimError } = scoped ? await client.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"claim",
+      payload:{team:expectedFranchiseId,code:inviteCode.trim(),name:name.trim()}}) : await client.rpc("psl_claim_franchise", {
       p_code: inviteCode.trim().toUpperCase(),
       p_display_name: name.trim(),
       p_franchise_id: expectedFranchiseId,
@@ -1019,7 +1046,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const issueFranchiseInvite = async (franchiseId: string) => {
     const client = getSupabase();
     if (!client) return { success: false, message: "Configure Supabase to issue secure invitations." };
-    const { data, error } = await client.rpc("psl_issue_franchise_invite", {
+    const { data, error } = scoped?await client.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"issue",payload:{team:franchiseId}}):await client.rpc("psl_issue_franchise_invite", {
       p_franchise_id: franchiseId,
       p_hours: 72,
     });
@@ -1149,7 +1176,8 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (role !== "admin" && role !== "team_owner") return false;
       const client = getSupabase();
       if (!client) return false;
-      return await client.rpc("psl_post_owner_message", { p_message: text.trim() }).then(({ data, error }) => {
+      return await (scoped?client.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"chat",payload:{text:text.trim()}})
+        :client.rpc("psl_post_owner_message", { p_message: text.trim() })).then(({ data, error }) => {
         if (error || !data) return false;
         const row = data as { id: string; sender_id: string; sender_role: "admin" | "team_owner"; franchise_id: string | null; sender_name: string; message: string; created_at: string };
         const added: AuctionMessage = {
@@ -1193,7 +1221,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const target = messages.find((message) => message.id === messageId);
       const client = getSupabase();
       if (target?.channel === "owners") {
-        if (client) void client.rpc("psl_delete_owner_message", { p_message_id: messageId });
+        if (client) void (scoped?client.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"remove",payload:{id:messageId}}):client.rpc("psl_delete_owner_message", { p_message_id: messageId }));
       } else {
         const updatedMessages = messages.filter((message) => message.id !== messageId);
         setMessages(updatedMessages);
@@ -1246,6 +1274,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const logoutToSpectator = () => {
+    if(scoped)sessionStorage.removeItem("hd.room");
     setAdminUser(null);
     if (isSupabaseConfigured()) void getSupabase()?.auth.signOut();
     setRole("spectator");
@@ -1393,7 +1422,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [currentPlayerIndex, players, auctionStatus, settings.defaultTimerSeconds, settings.openingQueue, settings.autoOpenNext, broadcastSync]);
 
   useEffect(()=>{
-    if(role!=="admin" || auctionStatus!=="Live" || !currentPlayer || !["sold","unsold"].includes(currentPlayer.status))return;
+    if(scoped || role!=="admin" || auctionStatus!=="Live" || !currentPlayer || !["sold","unsold"].includes(currentPlayer.status))return;
     const timeout=setTimeout(goToNextPlayer,Math.max(0,(announcementOverlay?.expiresAt??Date.now())-Date.now()));
     return ()=>clearTimeout(timeout);
   },[role,auctionStatus,currentPlayer,announcementOverlay,goToNextPlayer]);
@@ -1496,6 +1525,15 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const finalBid = winningBidParam !== undefined ? winningBidParam : (currentBids.length > 0 ? currentBids[currentBids.length - 1] : null);
       const isSold = forceSold !== undefined ? forceSold : !!finalBid;
       if (isSold !== !!finalBid) return;
+      if(scoped){
+        const db=getSupabase();
+        if(db)void db.rpc("hd_step",{r:DEFAULT_ROOM_ID,action:"close",player:current.id,
+          deadline:timerExpiresAt,amount:finalBid?.amount??null}).then(async({error})=>{
+          await reloadShared.current();
+          if(error)setRoomIssue(error.message);
+        });
+        return;
+      }
 
       setIsTimerRunning(false);
       setTimerExpiresAt(null);
@@ -1572,7 +1610,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       }
     },
-    [role, auctionStatus, rtmState, players, currentPlayerIndex, currentBids, franchises, settings, completePlayerSale, goToNextPlayer, broadcastSync, settings.openingDelaySeconds]
+    [role, auctionStatus, rtmState, players, currentPlayerIndex, currentBids, franchises, settings, completePlayerSale, goToNextPlayer, broadcastSync, settings.openingDelaySeconds,timerExpiresAt]
   );
 
   const undoLastAuctionResult = () => {
@@ -1795,7 +1833,9 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if(choice==="match" && !acceptsPrice(rtmState.originalFranchiseId,rtmState.revisedBidAmount!))return "Your squad or purse cannot cover this price.";
     const client=getSupabase();
     if(!client)return "Unable to connect to the auction.";
-    const {error}=await client.rpc("psl_rtm_choice",{choice,amount:amount??null,deadline:rtmState.expiresAt,player:rtmState.playerId,auction:settings.id});
+    const {error}=scoped?await client.rpc("hd_step",{r:DEFAULT_ROOM_ID,action:choice,amount:amount??null,deadline:rtmState.expiresAt,player:rtmState.playerId})
+      :await client.rpc("psl_rtm_choice",{choice,amount:amount??null,deadline:rtmState.expiresAt,player:rtmState.playerId,auction:settings.id});
+    if(scoped)await reloadShared.current();
     return error?.message||"";
   };
   const goToPreviousPlayer = () => {
@@ -1875,7 +1915,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           soundEngine.playTickSound(false);
         }
 
-        if (remaining <= 0 && role==="admin") {
+        if (remaining <= 0 && role==="admin" && !scoped) {
           if (lastFinalizedIdxRef.current !== currentPlayerIndex) {
             lastFinalizedIdxRef.current = currentPlayerIndex;
             setIsTimerRunning(false);
@@ -2201,7 +2241,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!rtmState?.active || auctionStatus!=="Live") return;
     const {stage,answer,expiresAt,playerId}=rtmState;
     const delay=Math.max(0,(expiresAt??0)-Date.now());
-    if(role!=="admin"){
+    if(scoped || role!=="admin"){
       // A connected socket can still miss the result of a large room update.
       let retry:ReturnType<typeof setTimeout>;
       let stopped=false;
@@ -2235,7 +2275,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     rtmState?.stage,rtmState?.answer?.choice,rtmState?.answer?.amount]);
 
   useEffect(()=>{
-    if(role!=="admin" || !rtmState?.active || rtmState.answer || auctionStatus!=="Live")return;
+    if(scoped || role!=="admin" || !rtmState?.active || rtmState.answer || auctionStatus!=="Live")return;
     const actor=rtmState.stage==="awaiting_raise"?rtmState.highestBidderFranchiseId:rtmState.originalFranchiseId;
     if(franchises.some(f=>f.id===actor && f.isClaimed) || (rtmState.expiresAt??0)<=Date.now()+3500)return;
     // If the original franchise is a BOT (not Islamabad United), simulate bot decision within 3.5s
@@ -2828,7 +2868,7 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setWishlistIssue("");
     try{
       const own=next.filter(w=>w.franchiseId===authenticatedFranchiseId);
-      const {error}=await client.rpc("psl_save_my_watchlist",{p_watchlist:own});
+      const {error}=scoped?await client.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"wishlist",payload:{items:own}}):await client.rpc("psl_save_my_watchlist",{p_watchlist:own});
       if(error)throw error;
       setWatchlists(own);
       return true;
@@ -2923,6 +2963,11 @@ export const AuctionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if(role!=="admin"||!db||["Live","Paused"].includes(auctionStatus))return false;
           const state={...blank,auctionStatus:"Ready",currentPlayerIndex:0,currentBids:[],franchiseStatuses:{},rulePreset:blank.settings.rulePreset,isTimerRunning:false,timerExpiresAt:null,timer:blank.settings.defaultTimerSeconds,announcementOverlay:null,rtmState:null,eventLogs:[],messages:[]};
           if(supabaseSaveTimeoutRef.current)clearTimeout(supabaseSaveTimeoutRef.current);
+          if(scoped){
+            const {error}=await db.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"delete"});
+            if(error)return false;
+            sessionStorage.removeItem("hd.room");location.replace("/admin");return true;
+          }
           const {data,error}=await db.rpc("psl_delete_auction",{auction_id:settings.id,blank:state});
           if(error||!data)return false;
           lastFinalizedIdxRef.current=null;

@@ -19,6 +19,10 @@ class SoundEngine {
     this.cancelSpeech();
   }
 
+  public endAnthem() {
+    this.anthemUntil = 0;
+  }
+
   private canSpeak() {
     return this.voiceEnabled && Date.now() >= this.anthemUntil &&
       (typeof document === "undefined" || !document.hidden);

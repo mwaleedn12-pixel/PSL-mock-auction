@@ -2,6 +2,43 @@ import { createClient, SupabaseClient, RealtimeChannel } from "@supabase/supabas
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Enable only after installing the isolated-room migration on staging.
+export const scoped = process.env.NEXT_PUBLIC_ISOLATED_ROOMS === "true";
+function selectedRoom(){
+  if(typeof window==="undefined")return "";
+  const url=new URL(window.location.href);
+  const spectator=url.searchParams.get("role")==="spectator";
+  let cached="";
+  try{cached=sessionStorage.getItem("hd.room")||""}catch{}
+  const value=url.searchParams.get("auction") || (spectator ? "" : cached);
+  if(!/^[a-f0-9-]{36}$/i.test(value))return "";
+  if(!spectator)try{sessionStorage.setItem("hd.room",value)}catch{}
+  return value;
+}
+export const DEFAULT_ROOM_ID = scoped ? selectedRoom() : "psl12-main";
+export function visitRoom(id:string,owner=false){
+  sessionStorage.setItem("hd.room",id);
+  location.assign(owner?"/auction?auction="+encodeURIComponent(id)+"#squad":"/admin?auction="+encodeURIComponent(id)+"#"+id);
+}
+export async function scopedProfile(client:SupabaseClient,userId:string) {
+  const {data,error}=await client.from("hd_seats").select("role,franchise_id,display_name,room_id")
+    .eq("user_id",userId).order("joined",{ascending:false});
+  if(error)return {data:null,error};
+  const current=data.find(s=>s.room_id===DEFAULT_ROOM_ID);
+  if(current)return {data:current,error:null};
+  const result=await client.from("psl_user_roles").select("role,franchise_id,display_name").eq("user_id",userId).maybeSingle();
+  if(result.data?.role==="admin" && (!DEFAULT_ROOM_ID || location.pathname==="/admin" || location.pathname==="/")){
+    if(DEFAULT_ROOM_ID && !current && location.pathname!=="/join"){
+      sessionStorage.removeItem("hd.room");
+      location.replace("/admin");
+    }
+    return result;
+  }
+  if(data.length && location.pathname!=="/join"){
+    visitRoom(data[0].room_id,data[0].role==="team_owner");
+  }
+  return {data:null,error:result.error};
+}
 
 export const isSupabaseConfigured = (): boolean => {
   return Boolean(
@@ -35,6 +72,7 @@ export const getSupabase = (): SupabaseClient | null => {
   if (!supabaseInstance) {
     try {
       supabaseInstance = createClient(supabaseUrl!, supabaseAnonKey!, {
+        ...(scoped ? {global:{headers:{"x-hd-room":DEFAULT_ROOM_ID}}}:{}),
         auth: {
           persistSession: true,
           autoRefreshToken: true,
@@ -53,19 +91,21 @@ export const getSupabase = (): SupabaseClient | null => {
   return supabaseInstance;
 };
 
-export const DEFAULT_ROOM_ID = "psl12-main";
+export function roomRow(row:{state:Record<string,unknown>;revision?:number}){
+  return scoped ? {...row.state,revision:row.revision} : row.state;
+}
 
 /**
  * Fetch remote auction room state from Supabase
  */
 export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID, onError?:()=>void): Promise<Record<string, unknown> | null> {
   const client = getSupabase();
-  if (!client) return null;
+  if (!client || !roomId) return null;
 
   try {
     const { data, error } = await client
-      .from("psl_auction_rooms")
-      .select("state, updated_at")
+      .from(scoped ? "hd_rooms" : "psl_auction_rooms")
+      .select(scoped ? "state,revision" : "state,updated_at")
       .eq("room_id", roomId)
       .maybeSingle();
 
@@ -76,7 +116,7 @@ export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID, 
     }
 
     if (data && data.state) {
-      return data.state as Record<string, unknown>;
+      return roomRow(data);
     }
   } catch (err) {
     onError?.();
@@ -91,13 +131,15 @@ export async function fetchRemoteAuctionState(roomId: string = DEFAULT_ROOM_ID, 
  */
 export async function saveRemoteAuctionState(
   state: Record<string, unknown>,
-  roomId: string = DEFAULT_ROOM_ID
+  roomId: string = DEFAULT_ROOM_ID,
+  expected?:number
 ): Promise<boolean> {
   const client = getSupabase();
   if (!client) return false;
 
   try {
-    const { error } = await client.rpc("psl_save_auction_state", {
+    const { error } = await client.rpc(scoped ? "hd_save" : "psl_save_auction_state", {
+      ...(scoped?{expected}:{}),
       p_room_id: roomId,
       p_state: state,
     });
@@ -148,7 +190,7 @@ export async function recordSupabaseBid(
   roomId: string = DEFAULT_ROOM_ID
 ): Promise<void> {
   const client = getSupabase();
-  if (!client) return;
+  if (!client || scoped) return;
 
   try {
     await client.from("psl_auction_bids").insert({

@@ -160,6 +160,8 @@ export default function Auction() {
   const admin = role === "admin";
   const home = admin ? "/admin#" + settings.id : mine ? "/auction#teams" : "/";
   const compact = tab === "room";
+  if (role==="spectator" && (typeof window==="undefined" || !matchesViewerLink(location.href,settings,location.origin)))
+    return <ViewerEntry settings={settings} issue={app.roomIssue || undefined}/>;
   if (settings.deleted)
     return (
       <main className="hd ad ad-empty">
@@ -169,8 +171,6 @@ export default function Auction() {
         </Link>
       </main>
     );
-  if (role==="spectator" && (typeof window==="undefined" || !matchesViewerLink(location.href,settings,location.origin)))
-    return <ViewerEntry settings={settings} issue={app.roomIssue || undefined}/>;
   const liveRoom = auctionStatus === "Live" || auctionStatus === "Paused";
   const counts: Record<string, string | number> = {
     squad: mine ? roster(players, mine).length : franchises.length,

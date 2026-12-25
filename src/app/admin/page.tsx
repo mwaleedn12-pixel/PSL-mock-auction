@@ -9,6 +9,7 @@ import { useAuction, type AuctionSetup } from "@/context/AuctionContext";
 import type { AdminUser, Franchise } from "@/types/auction";
 import { baseline, platformCatalogue, ruleDefaults, SUPPORT, visibleInAuction } from "@/lib/platform";
 import { trackAuctions } from "./Overview";
+import { DEFAULT_ROOM_ID, scoped, getSupabase, visitRoom } from "@/lib/supabase";
 import { Platform, platformRequest, type PlatformData } from "./Platform";
 import { useDesk, DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Stack } from "./ui";
@@ -120,6 +121,13 @@ function Workspace({user}:{user:AdminUser}){
   const catalogue=useMemo(()=>platformCatalogue(defaults),[defaults]);
   const [ipl,setIPL]=useState(false);
   const [saved,setSaved]=useState<AuctionSetup[]>([]);
+  const [hosted,setHosted]=useState<{id:string;name:string;status:string}[]>([]);
+  async function listHosted(){
+    if(!scoped)return;
+    const {data,error}=await getSupabase()!.from("hd_rooms").select("room_id,name:state->settings->>name,status:state->>auctionStatus").eq("host_id",user.id);
+    if(error){notice(error.message);return}
+    setHosted(data.map(row=>({id:row.room_id,name:row.name,status:row.status})));
+  }
   const [screen,setScreen]=useState("");
   const [popup,setPopup]=useState<Popup|null>(null);
   const [tab,setTab]=useState<Tab>("Teams");
@@ -128,7 +136,7 @@ function Workspace({user}:{user:AdminUser}){
   const [invites,setInvites]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(false);
   const shared:AuctionSetup={settings:app.settings, franchises:app.franchises, players:app.players, tradeOffers:app.tradeOffers};
-  const all=app.role==="admin" ? [...(shared.settings.deleted?[]:[shared]),...saved.filter(r=>r.settings.id!==shared.settings.id)] : saved;
+  const all=app.role==="admin" ? [...(shared.settings.deleted?[]:[shared]),...saved.filter(r=>r.settings.id!==shared.settings.id && !hosted.some(h=>h.id===r.settings.id))] : saved;
   const selected=all.find(r=>r.settings.id===screen);
   const room=selected || shared;
   const active=room.settings.id===shared.settings.id;
@@ -140,6 +148,7 @@ function Workspace({user}:{user:AdminUser}){
     const sync=()=>{setPopup(null);setScreen(location.hash.slice(1));const last=sessionStorage.getItem(user.id+":"+location.hash);setTab(tabs.find(t=>t===last)||"Teams");notice("")};
     sync();
     window.addEventListener("hashchange",sync);
+    void listHosted();
     drafts(user.id).then(rooms=>{
       setSaved(rooms);
       void trackAuctions(rooms.map(r=>r.settings.id));
@@ -152,7 +161,8 @@ function Workspace({user}:{user:AdminUser}){
   };
   const refreshDesk=async()=>{
     if(busy)throw Error("Wait for your changes to save.");
-    if(!selected || active)await app.refreshAuction();
+    if(scoped)await listHosted();
+    if((!selected || active) && (!scoped || DEFAULT_ROOM_ID))await app.refreshAuction();
     if(!selected || !active)setSaved(await drafts(user.id));
   };
   const write=async (draft?:AuctionSetup,remove?:string)=>{
@@ -187,6 +197,17 @@ function Workspace({user}:{user:AdminUser}){
     const draft=rebalance({...seed,franchises:[]},{...seed,settings,players});
     const error=invalidSetup(draft);
     if(error)return notice(error);
+    if(scoped){
+      setBusy(true);
+      const {error:problem}=await getSupabase()!.rpc("hd_create",{p_state:{...draft,auctionStatus:"Ready",
+        currentPlayerIndex:-1,currentBids:[],eventLogs:[],franchiseStatuses:{},messages:[],watchlists:[],
+        rtmState:null,announcementOverlay:null,isTimerRunning:false,timerExpiresAt:null,timer:settings.defaultTimerSeconds,rulePreset:settings.rulePreset}});
+      setBusy(false);
+      if(problem)return notice(problem.message);
+      await trackAuctions([draft.settings.id]);
+      visitRoom(draft.settings.id);
+      return;
+    }
     if(await write(draft)){
       void trackAuctions([draft.settings.id]);
       navigate(draft.settings.id);
@@ -198,7 +219,7 @@ function Workspace({user}:{user:AdminUser}){
   };
   const activate=(action:typeof next,team?:Franchise)=>{
     if(app.role!=="admin") return notice("Shared auctions require database setup. Your draft is saved on this device.");
-    if(action==="room" && !room.players.length){
+    if(action==="room" && !deskRoom.players.length){
       changeTab("Players");
       notice("Add players to open the auction room.");
       return;
@@ -208,13 +229,25 @@ function Workspace({user}:{user:AdminUser}){
   };
   const publish=async ()=>{
     if(running || busy) return;
+    if(scoped){
+      setBusy(true);
+      const {error}=await getSupabase()!.rpc("hd_create",{p_state:{...deskRoom,
+        franchises:room.franchises.map(t=>({...t,isClaimed:false,ownerName:"",claimedByUserId:undefined})),
+        auctionStatus:"Ready",currentPlayerIndex:-1,currentBids:[],eventLogs:[],franchiseStatuses:{},messages:[],
+        watchlists:[],rtmState:null,announcementOverlay:null,isTimerRunning:false,timerExpiresAt:null,
+        timer:room.settings.defaultTimerSeconds,rulePreset:room.settings.rulePreset}});
+      setBusy(false);
+      if(error)return notice(error.message);
+      visitRoom(room.settings.id);
+      return;
+    }
     if(!shared.settings.deleted && !await write(shared)) return;
     // Owner accounts are tied to franchises across the single shared room.
     const franchises=room.franchises.map(t=>{
       const existing=shared.franchises.find(f=>f.id===t.id);
       return {...t,isClaimed:!!existing?.isClaimed,ownerName:existing?.isClaimed?existing.ownerName:""};
     });
-    app.saveSetup({...room,franchises});
+    app.saveSetup({...deskRoom,franchises});
     const target=franchises.find(t=>t.id===popup?.team?.id);
     close();proceed(next,target);
   };
@@ -248,7 +281,10 @@ function Workspace({user}:{user:AdminUser}){
             all.map(r=>r.franchises.filter(t=>t.claimedByUserId===user.id).map(t=><button className="ad-auction ad-green" key={r.settings.id+t.id} onClick={()=>navigate(r.settings.id)}>{t.name} · {r.settings.name}</button>)) :
             <div className="ad-empty ad-line"><Shield/>No teams yet. When a league invites you to own a team, it appears here.</div>}
         </> : <>
-          <PanelTitle title="Auctions" count={all.length}><TabRefresh label="My auctions" reload={refreshDesk} disabled={busy}/><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
+          <PanelTitle title="Auctions" count={all.length+hosted.filter(h=>h.id!==DEFAULT_ROOM_ID).length}><TabRefresh label="My auctions" reload={refreshDesk} disabled={busy}/><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
+          {hosted.filter(h=>h.id!==DEFAULT_ROOM_ID).map(h=><button key={h.id} className="ad-auction ad-green ad-line" onClick={()=>visitRoom(h.id)}>
+            <Gavel/><strong className="ad-grow">{h.name}</strong><Badge>{h.status}</Badge><ArrowRight/>
+          </button>)}
           {all.map(r=><button className="ad-auction ad-green ad-line" key={r.settings.id} onClick={()=>navigate(r.settings.id)}>
             <img className="ad-psl" src={leagueLogo(r.settings)} alt={r.settings.season}/>
             <span className="ad-grow"><strong>{r.settings.name}</strong>

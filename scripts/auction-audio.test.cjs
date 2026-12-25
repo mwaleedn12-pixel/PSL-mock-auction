@@ -53,7 +53,7 @@ voice.announceBid("Test","United",6000000);
 voice.speakAnnouncement("Voice announcer active");
 voice.callBid("test",2,30);
 assert.equal(calls.length,24);
-voice.silenceForAnthem(0);
+voice.endAnthem();
 voice.speakAnnouncement("Next player");
 assert.equal(calls.length,25);
 console.log("PASS anthem blocks sale, bid, mic and closing speech until playback ends");

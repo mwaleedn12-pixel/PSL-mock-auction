@@ -10,7 +10,7 @@ import {
 } from "@/components/HammerdownFrame";
 import { stadiumSurface } from "@/lib/stadiumSurface";
 import { useAuction } from "@/context/AuctionContext";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, scoped, DEFAULT_ROOM_ID } from "@/lib/supabase";
 import "../admin/admin.css";
 
 function Password({
@@ -71,7 +71,8 @@ export default function Account() {
         setProblem(true);
         return;
       }
-      const { data: row } = await db
+      const { data: row } = scoped && DEFAULT_ROOM_ID ? await db.from("hd_seats").select("display_name")
+        .eq("room_id",DEFAULT_ROOM_ID).eq("user_id",data.user.id).single() : await db
         .from("psl_user_roles")
         .select("display_name")
         .eq("user_id", data.user.id)
@@ -120,7 +121,9 @@ export default function Account() {
               if (busy || !name.trim()) return;
               setBusy(true);
               try {
-                const { error } = await getSupabase()!.rpc("psl_update_name", {
+                const { error } = scoped && DEFAULT_ROOM_ID
+                  ? await getSupabase()!.rpc("hd_private",{r:DEFAULT_ROOM_ID,op:"rename",payload:{name:name.trim()}})
+                  : await getSupabase()!.rpc("psl_update_name", {
                   new_name: name.trim(),
                 });
                 if (error) throw error;

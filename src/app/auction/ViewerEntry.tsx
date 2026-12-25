@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Radio, Link2 } from "lucide-react";
 import { HammerdownFrame } from "@/components/HammerdownFrame";
 import { matchesViewerInvite, viewerLink } from "@/lib/viewer";
+import { scoped, getSupabase } from "@/lib/supabase";
 import type { AuctionSettings } from "@/types/auction";
 
 export function ViewerEntry({ settings, issue }: { settings: AuctionSettings; issue?: string }) {
@@ -14,9 +15,22 @@ export function ViewerEntry({ settings, issue }: { settings: AuctionSettings; is
         <div className="hd-pass"><span><Radio size={20}/></span>SPECTATOR ACCESS</div>
         <h1>Watch live<span>.</span></h1>
         <p className="hd-description">Enter the room code or paste the viewer link shared by your auctioneer.</p>
-        <form onSubmit={event => {
+        <form onSubmit={async event => {
           event.preventDefault();
           const value = String(new FormData(event.currentTarget).get("invite")).trim();
+          if(scoped){
+            let id="";
+            try{
+              const url=new URL(value);
+              if(url.origin===location.origin && url.pathname==="/auction" && url.searchParams.get("role")==="spectator")
+                id=url.searchParams.get("auction")||"";
+            }catch{
+              const result=await getSupabase()?.rpc("hd_code",{code:value});
+              id=result?.data||"";
+            }
+            if(!/^[a-f0-9-]{36}$/i.test(id))return setError("Check the auction code or viewer link.");
+            location.replace(viewerLink({id,roomCode:""},location.origin));return;
+          }
           if (!matchesViewerInvite(value, settings, location.origin)) {
             setError("That invitation doesn’t match the active auction. Check the link or code.");
             return;

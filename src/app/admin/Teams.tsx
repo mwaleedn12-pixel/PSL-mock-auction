@@ -3,7 +3,7 @@ import { leagueTeams, leagueMoney } from "./model";
 import { useState, type ReactNode } from "react";
 import { ArrowRightLeft, CalendarDays, Check, ChevronDown, Copy, Eye, FileSignature, Gavel, LayoutGrid, Link2, LockKeyhole, PencilLine, Plus, Settings2, Shield, Sparkles, Trash2, Users } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, scoped } from "@/lib/supabase";
 import { viewerLink } from "@/lib/viewer";
 import { hasCompleteSquad, colors, limits, money, signed, stamp, tabs, teams, teamName, code, useDesk, type Popup, type Tab } from "./model";
 import { Actions, Badge, Crest, ModalBox, PanelTitle, Stack } from "./ui";
@@ -146,7 +146,7 @@ export function TeamDialogs({popup}:{popup:Popup}){
       const client=getSupabase();
       if(client){
         setBusy(true);
-        const {error}=await client.rpc("psl_release_franchise",{p_franchise_id:team.id});
+        const {error}=scoped?await client.rpc("hd_private",{op:"release",r:room.settings.id,payload:{team:team.id}}):await client.rpc("psl_release_franchise",{p_franchise_id:team.id});
         setBusy(false);
         if(error) return notice(error.message);
       }
@@ -163,7 +163,7 @@ export function TeamDialogs({popup}:{popup:Popup}){
     const result=await issueFranchiseInvite(team.id);
     setBusy(false);
     if(!result.success || !result.code) return notice(result.message);
-    setInvite(team.id,cancel?"":location.origin+"/join#"+new URLSearchParams({team:team.id,invite:result.code}));
+    setInvite(team.id,cancel?"":location.origin+"/join"+(scoped?"?auction="+room.settings.id:"")+"#"+new URLSearchParams({team:team.id,invite:result.code}));
     if(cancel) close();
   };
   return <ModalBox title={team?team.isClaimed?"Owner details":"Assign owner":"Add viewer"}>

@@ -35,7 +35,8 @@ const refreshed=[];
 let lineup;
 const app={...room,role:"team_owner",activeFranchise:mine,authReady:true,auctionStatus:"Live",
   currentBids:[],eventLogs:[],messages:[],currentPlayer:null,timer:30,
-  watchlists:[{playerId:room.players[2].id,franchiseId:mine.id,priority:"High",maxIntendedBid:5000000}],
+  watchlists:[{playerId:room.players[2].id,franchiseId:mine.id,priority:"High",maxIntendedBid:5000000},
+    {playerId:held.id,franchiseId:mine.id,priority:"High"}],
   refreshAuction:async lists=>{refreshed.push(lists)},
   ownerAction:async command=>{lineup=command;return ""},
   tradeOffers:[

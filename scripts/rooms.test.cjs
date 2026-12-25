@@ -1,0 +1,136 @@
+const {PGlite}=require("@electric-sql/pglite");
+const assert=require("node:assert/strict");
+const build=require("./build-rooms.cjs");
+const db=new PGlite();
+const sql=async(q,...params)=>(await db.query(q,params)).rows[0];
+const uuid=()=>crypto.randomUUID();
+const host=uuid(), peer=uuid(), owner=uuid(), owner2=uuid(), a=uuid(),b=uuid();
+const login=id=>sql("select set_config('qa.uid',$1,false)",id);
+const read=async(r=a)=>(await sql("select * from hd_rooms where room_id=$1",r));
+const command=async(r,op,p)=> (await sql("select hd_private($1,$2,$3) result",r,op,JSON.stringify(p))).result;
+const teams=["iu","kk","pz","qg","ms","hhk","raw","lq"].map(id=>({id,name:id,remainingPurse:45e7,squadCount:0,rtmCardsLeft:2}));
+const fixture=r=>({settings:{id:r,roomCode:"PSL-"+r.slice(0,8),autoCloseBidding:true,openingQueue:["p2"],defaultTimerSeconds:30,enableRTM:true,minSquadSize:16,maxSquadSize:20,basePrices:[{price:6e6,increment:250000}]},franchises:teams,auctionStatus:"Ready",players:[{id:"p1",name:"QA",basePrice:6e6,status:"upcoming",previousFranchiseId:"iu"},{id:"p2",basePrice:6e6,status:"upcoming"}],currentPlayerIndex:0,currentBids:[],franchiseStatuses:{},eventLogs:[],messages:[],timer:30,isTimerRunning:false,rtmState:null});
+const save=(r,s,rev)=>sql("select hd_save($1,$2,$3)",r,JSON.stringify(s),rev);
+const tick=()=>sql("select hd_tick()");
+const expire=async(path="rtmState,expiresAt")=>{
+ await sql("update hd_rooms set state=jsonb_set(state,'{"+path+"}','1') where room_id=$1",a);
+ await tick();
+};
+const act=async(choice,amount=null)=>{
+ const d=(await read()).state.rtmState;
+ return sql("select hd_step($1,$2,$3,$4,'p1')",a,choice,amount,d.expiresAt);
+};
+async function main(){
+ await db.exec("create role anon;create role authenticated;create schema auth;create function auth.uid() returns uuid language sql as $$select current_setting('qa.uid')::uuid$$; create table psl_user_roles(user_id uuid,role text,display_name text);");
+ await db.exec(build());
+ for(const [id,r] of [[host,a],[peer,b]]){
+  await login(id);
+  await sql("insert into psl_user_roles values($1,'admin','Host')",id);
+  await sql("select hd_create($1)",JSON.stringify(fixture(r)));
+ }
+ await assert.rejects(()=>save(a,fixture(a),1));
+ await assert.rejects(()=>command(a,"issue",{team:"iu"}));
+ await login(host);
+ for(const [team,id] of [["iu",owner],["kk",owner2]]){
+  await login(host);
+  const code=await command(a,"issue",{team});
+  await login(id);
+  await assert.rejects(()=>command(b,"claim",{team,code,name:"Test"}));
+  await command(a,"claim",{team,code,name:"Test"});
+  await assert.rejects(()=>command(a,"claim",{team,code,name:"Test"}));
+  await command(a,"wishlist",{items:[{franchiseId:team,playerId:"p1"}]});
+  await command(a,"chat",{text:"QA"});
+ }
+ const tab=uuid();
+ await sql("select hd_visit($1,$2)",a,tab);
+ await sql("select hd_visit($1,$2)",a,uuid());
+ await sql("select hd_visit($1,$2,true)",a,tab);
+ await sql("update hd_sessions set until_at=now()-interval '1 second' where tab=$1",tab);
+ await tick();
+ assert.equal((await sql("select count(*) n from hd_visits")).n,1);
+ await sql("update hd_sessions set until_at=now()-interval '1 second'");
+ await tick();
+ assert.equal((await sql("select count(*) n from hd_visits")).n,2);
+ await db.exec("set role authenticated");
+ assert.equal((await sql("select count(*) n from hd_lists")).n,1);
+ assert.equal((await sql("select count(*) n from hd_rooms")).n,1);
+ assert.equal((await sql("select count(*) n from hd_chat")).n,2);
+ await assert.rejects(()=>sql("delete from hd_rooms"));
+ await assert.rejects(()=>tick());
+ await login(peer);
+ assert.equal((await sql("select count(*) n from hd_chat")).n,0);
+ await db.exec("reset role");
+ await login(uuid());
+ await db.exec("set role anon");
+ assert.equal((await sql("select count(*) n from hd_rooms")).n,0);
+ assert.equal((await sql("select hd_code($1) r",fixture(a).settings.roomCode)).r,a);
+ await sql("select set_config('request.headers',$1,false)",JSON.stringify({"x-hd-room":a}));
+ assert.deepEqual((await db.query("select room_id from hd_rooms")).rows,[{room_id:a}]);
+ await assert.rejects(()=>sql("select * from hd_chat"));
+ await assert.rejects(()=>sql("select * from hd_lists"));
+ await assert.rejects(()=>command(a,"chat",{text:"guest"}));
+ await assert.rejects(()=>save(a,fixture(a),1));
+ await assert.rejects(()=>sql("select hd_step($1,'tick')",a));
+ await db.exec("reset role; reset request.headers");
+ console.log("PASS spectator link, code and read-only access");
+ console.log("PASS two hosts, access isolation, invite binding/replay, wishlist, private chat, multi-tab attendance");
+ const base=(await read()).state;
+ for(const outcome of ["decline","match","pass","timeout","hold","finalTimeout","raiseTimeout"]){
+   await login(host);
+   const s=structuredClone(base);
+   Object.assign(s,{auctionStatus:"Live",isTimerRunning:true,timerExpiresAt:Date.now()+30000});
+   await save(a,s,(await read()).revision);
+   const snapshot=await read();
+   await login(owner2);
+   const bid={...snapshot.state,currentBids:[{id:uuid(),amount:6000000,franchiseId:"kk",franchiseName:"kk",playerId:"p1"}]};
+   await save(a,bid,snapshot.revision);
+   await assert.rejects(()=>save(a,bid,snapshot.revision));
+   assert.ok((await read()).state.timerExpiresAt>Date.now()+27000);
+   await expire("timerExpiresAt");
+   assert.equal((await read()).state.rtmState.stage,"prompt_rtm");
+   await assert.rejects(()=>act("exercise"));
+   await login(owner);
+   if(outcome==="timeout")await expire();
+   else if(outcome==="decline")await act("decline");
+   else{
+     await act("exercise");
+     await login(owner2);
+     if(outcome==="raiseTimeout")await expire();
+     else if(outcome==="hold")await act("hold");
+     else await act("raise",7000000);
+     await login(owner);
+     if(outcome==="finalTimeout")await expire();
+     else await act(outcome==="pass"?"pass":"match");
+   }
+   await tick();
+   const result=(await read()).state;
+   assert.equal(result.announcementOverlay.type,"sold");
+   const matched=["match","hold","raiseTimeout"].includes(outcome);
+   assert.equal(result.players[0].soldToFranchiseId,matched?"iu":"kk");
+   assert.equal(result.franchises[0].rtmCardsLeft,matched?1:2);
+   assert.equal(result.eventLogs.length,1);
+   assert.equal(result.franchises[matched?0:1].remainingPurse,45e7-(["match","pass","finalTimeout"].includes(outcome)?7e6:6e6));
+   assert.ok(result.announcementOverlay.anthemClip);
+   await expire("announcementOverlay,expiresAt");
+   assert.equal((await read()).state.currentPlayerIndex,1);
+   await expire("timerExpiresAt");
+   assert.equal((await read()).state.players[1].status,"unsold");
+   assert.deepEqual((await read(b)).state,fixture(b));
+ }
+ console.log("PASS server bidding, stale writes, all RTM choices and all 3 deadline paths with host offline, purse, next lot, unsold");
+ const [health, tables, grants] = await db.exec(require("node:fs").readFileSync("supabase/staging/health.sql","utf8"));
+ assert.equal(health.rows[0].missing_hosts,0);
+ assert.equal(health.rows[0].stalled_clocks,0);
+ assert.deepEqual(tables.rows,[]);
+ assert.deepEqual(grants.rows,[]);
+ console.log("PASS staging health, RLS and client grants");
+ await db.exec(require("node:fs").readFileSync("supabase/staging/rollback.sql","utf8"));
+ await db.exec("set role authenticated");
+ await assert.rejects(()=>read());
+ await assert.rejects(()=>command(a,"chat",{text:"after rollback"}));
+ await db.exec("reset role");
+ assert.deepEqual((await read(b)).state,fixture(b));
+ console.log("PASS rollback preserves data and revokes staging API access");
+ await db.close();
+}
+main().then(()=>process.exit(0)).catch(e=>{console.error(e.message,e.where,e.position,e.stack.split("\n").slice(-3));process.exit(1)});

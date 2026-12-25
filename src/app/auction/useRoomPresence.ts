@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, scoped } from "@/lib/supabase";
 
 // Only a mounted auction room counts. Multiple tabs for one franchise count once.
 type Visit = {id:string; team:string; entered:boolean; timestamp:number};
@@ -26,7 +26,7 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
   const [issue,setIssue]=useState("");
   const update=useRef<((value:boolean)=>Promise<void>) | null>(null);
   useEffect(() => {
-    const history=auction?readVisits(auction):[];
+    const history=auction && !scoped?readVisits(auction):[];
     setVisits(history);
     setPeople(0);
     setReady(new Set());
@@ -37,6 +37,21 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
     const db = getSupabase();
     if (!auction || !db) return;
     let stopped = false;
+    // Only authenticated members can renew a seat. A lease expiry also
+    // records a departure after a dropped connection or a closed tab.
+    const tab=scoped ? crypto.randomUUID() : "";
+    const heartbeat=async(leaving=false)=>{
+      if(scoped && (host || team))await db.rpc("hd_visit",{r:auction,session_id:tab,leaving});
+    };
+    const loadVisits=async()=>{
+      if(!scoped)return;
+      const {data,error}=await db.from("hd_visits").select("id,team,entered,at_ms")
+        .eq("room_id",auction).order("at_ms",{ascending:false}).limit(24);
+      if(!stopped && !error && data)setVisits(data.map(v=>({
+        id:"visit-"+v.id,team:v.team,entered:v.entered,timestamp:Number(v.at_ms)
+      })));
+    };
+    let renewal:ReturnType<typeof setInterval>|undefined;
     const members=new Set<string>();
     const leaving=new Map<string,ReturnType<typeof setTimeout>>();
     const record=(key:string,entered:boolean,timestamp=Date.now())=>{
@@ -91,8 +106,10 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
           const sessions = Object.values(
             room.presenceState<Session>(),
           ).flat();
-          reconcile(sessions);
-          setPeople(sessions.length);
+          if(!scoped)reconcile(sessions);
+          else void loadVisits();
+          const seats=new Set(sessions.map(s=>s.team || (s.host?"host":"")).filter(Boolean));
+          setPeople(seats.size+sessions.filter(s=>!s.host && !s.team).length);
           const online = sessions
             .map((v) => v.team)
             .filter((id): id is string => !!id);
@@ -103,6 +120,11 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
           if (room !== channel) return;
           if (status === "SUBSCRIBED") {
             connected=true;
+            if(scoped){
+              clearInterval(renewal);
+              void heartbeat().then(loadVisits);
+              renewal=setInterval(()=>{void heartbeat();void loadVisits()},15000);
+            }
             const track=async(value:boolean)=>{
               setSending(true);
               setIssue("");
@@ -118,6 +140,7 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
             update.current=track;
             void track(false);
           } else {
+            clearInterval(renewal);
             connected=false;
             cancelDepartures();
             update.current=null;
@@ -129,6 +152,8 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
         });
     }
     function leave() {
+      clearInterval(renewal);
+      if(channel)void heartbeat(true);
       cancelDepartures();
       update.current=null;
       const current = channel;

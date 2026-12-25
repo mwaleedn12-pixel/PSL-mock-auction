@@ -16,6 +16,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link rel="preload" href="/hammerdown/dm-sans-semibold.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
+      </head>
       <body className="min-h-screen">
         <AuctionProvider>
           <AuctionLayoutShell>{children}</AuctionLayoutShell>
