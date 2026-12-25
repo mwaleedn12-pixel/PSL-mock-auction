@@ -1,10 +1,12 @@
 "use client";
 
 import { playerColors } from "@/components/PlayerIdentity";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { visibleInAuction } from "@/lib/platform";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Plus,
   Gavel,
   ChevronRight,
   Timer,
@@ -41,6 +43,7 @@ import { RtmModal } from "@/components/RtmModal";
 import { AccountBar } from "@/components/AccountBar";
 import { SurfaceMotion } from "@/components/SurfaceMotion";
 import { Standings } from "./Standings";
+import { PauseRequests, OwnerAlert } from "@/components/PauseRequests";
 
 import type { Franchise } from "@/types/auction";
 import "../admin/admin.css";
@@ -78,7 +81,7 @@ export default function Auction() {
   const app = useAuction();
   const {
     settings,
-    players,
+    players: rawPlayers,
     franchises,
     tradeOffers,
     activeFranchise: mine,
@@ -87,6 +90,8 @@ export default function Auction() {
     authReady,
   } = app;
   const money = leagueMoney(settings);
+  const liveId=["Live","Paused"].includes(auctionStatus) ? app.currentPlayer?.id : undefined;
+  const players=useMemo(()=>rawPlayers.filter(p=>visibleInAuction(p,liveId)),[rawPlayers,liveId]);
   const room = { settings, players, franchises, tradeOffers };
   const [requestedTab, setTab] = useState("room"),
     [feedback, notice] = useState("");
@@ -94,12 +99,19 @@ export default function Auction() {
   const tab = requestedTab==="xi" && !xiReady ? "squad" : requestedTab;
   const [popup, setPopup] = useState<Popup | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const [xiRevision,refreshXI]=useState(0);
+  const unsavedXI=useRef(false);
   useEffect(() => {
     const nav = navRef.current;
     const active = nav?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const room = nav.querySelector<HTMLElement>(".hd-room-tab");
+    if (active === room) {
+      nav.scrollLeft = 0;
+      return;
+    }
     nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left
-      - (nav.clientWidth - active.offsetWidth) / 2;
+      - (nav.clientWidth + (room?.offsetWidth ?? 0) - active.offsetWidth) / 2;
   }, [tab, authReady, role]);
   const { moving } = useMotionPreference();
   const [bright, setBright] = usePreference("hammerdown.bright", false);
@@ -173,12 +185,12 @@ export default function Auction() {
     <nav ref={navRef} className="ad-tabs" aria-label="Auction room tabs">
       {Object.entries(tabs)
         .filter(([key]) => key !== "xi" || xiReady)
-        .filter(([key]) => compact || (!mine && !liveRoom) || key !== "room")
         .map(([key, label]) => {
           const Icon = tabIcons[key];
           return (
             <button
               key={key}
+              className={key === "room" ? "hd-room-tab" : undefined}
               aria-pressed={tab === key}
               onClick={() => (location.hash = key)}
             >
@@ -208,6 +220,11 @@ export default function Auction() {
       <DeskContext.Provider
         value={{
           room,
+          reload:async()=>{
+            if(tab==="xi" && mine && unsavedXI.current)throw Error("Save your XI before refreshing.");
+            await app.refreshAuction(tab==="players");
+            if(tab==="xi" && mine && !unsavedXI.current)refreshXI(i=>i+1);
+          },
           locked: locked || (role !== "admin" && role !== "team_owner"),
           active: true,
           notice,
@@ -286,15 +303,15 @@ export default function Auction() {
             </section>
           )}
           {!compact && liveRoom && <RoomSummary />}
-          {!compact && app.rtmState?.active && (admin ||
-            (mine && [app.rtmState.originalFranchiseId, app.rtmState.highestBidderFranchiseId].includes(mine.id))) &&
-            <RtmModal />}
+          {!compact && mine && app.rtmState?.active && <RtmModal />}
           {!compact && pending > 0 && tab !== "trades" && (
             <a href="#trades" className="ad-note ad-line">
               {pending} {pending === 1 ? "trade" : "trades"} awaiting your response · Review →
             </a>
           )}
           {!compact && navigation}
+          {!compact && admin && <PauseRequests/>}
+          {!compact && <OwnerAlert/>}
           <section key={tab} className="ad-panel">
             {tab === "results" ? (
               <Standings />
@@ -310,7 +327,7 @@ export default function Auction() {
               <Rosters tab="Squads" />
             ) : tab === "xi" ? (
               mine ? (
-                <Lineup key={mine.id + settings.id} team={mine} />
+                <Lineup key={mine.id + settings.id + xiRevision} team={mine} unsaved={unsavedXI} />
               ) : (
                 <Rosters tab="Playing XIs" />
               )
@@ -392,7 +409,7 @@ function RoomSummary() {
   );
 }
 
-function Lineup({ team }: { team: Franchise }) {
+function Lineup({ team,unsaved }: { team: Franchise;unsaved:React.MutableRefObject<boolean> }) {
   const { players, ownerAction, settings } = useAuction();
   const pool = roster(players, team);
   const byId = new Map(pool.map((p) => [p.id, p]));
@@ -404,18 +421,36 @@ function Lineup({ team }: { team: Franchise }) {
   );
   const ids = slots.map((id) => (byId.has(id) ? id : ""));
   const [target, setTarget] = useState<number | null>(null);
+  const [ground,setGround]=useState(false);
   const [captain, c] = useState(team.captainId),
     [vice, v] = useState(team.viceCaptainId);
   const [message, note] = useState("");
   const [saving, wait] = useState(false);
+  useEffect(()=>{
+    unsaved.current=saving || captain!==team.captainId || vice!==team.viceCaptainId ||
+      slots.some((id,i)=>id!==((team.xiSlots??team.playingXI)?.[i]||""));
+    return ()=>{unsaved.current=false};
+  },[team,captain,vice,slots,saving,unsaved]);
   const chosen = ids.filter(Boolean).map((id) => byId.get(id)!);
   const bench = pool.filter((p) => !ids.includes(p.id));
+  const selected = target === null ? undefined : byId.get(ids[target]);
+  const remove = (id: string) => {
+    setSlots(ids.map(x => x === id ? "" : x));
+    if (captain === id) c(undefined);
+    if (vice === id) v(undefined);
+    setTarget(null);
+    note("");
+  };
   const place = (id: string, index: number) => {
     if (saving || index < 0 || index > 10 || !byId.has(id)) return;
     const next = ids.slice(),
       previous = next.indexOf(id);
     if (previous >= 0) next[previous] = next[index];
-    else if (next[index]) return;
+    else if (next[index]) {
+      if (!ground) return;
+      if (next[index] === captain) c(undefined);
+      if (next[index] === vice) v(undefined);
+    }
     next[index] = id;
     setSlots(next);
     setTarget(null);
@@ -441,14 +476,19 @@ function Lineup({ team }: { team: Franchise }) {
   };
   return (
     <>
-      <PanelTitle title="Playing XI" count={chosen.length} />
+      <PanelTitle title="Playing XI" count={chosen.length}>
+        <div className="ad-switch" role="group" aria-label="Playing XI view">
+          <button aria-pressed={!ground} onClick={()=>{setGround(false);setTarget(null)}}>Batting order</button>
+          <button aria-pressed={ground} onClick={()=>{setGround(true);setTarget(null)}}>Ground view</button>
+        </div>
+      </PanelTitle>
       <fieldset className="hd-xi-board" disabled={saving} aria-busy={saving}>
         <section className="ad-themed ad-sign" style={colors(team)}>
           <div className="ad-line">
             <Crest team={team} />
             <div>
               <h3>{teamName(team)}</h3>
-              <small>BATTING ORDER</small>
+              <small>{ground?"GROUND VIEW":"BATTING ORDER"}</small>
             </div>
           </div>
           <div className="ad-wrap">
@@ -469,7 +509,53 @@ function Lineup({ team }: { team: Franchise }) {
               Vice · {chosen.find((p) => p.id === vice)?.name || "Unassigned"}
             </Badge>
           </div>
-          {ids.map((id, i) => {
+          {ground ? <>
+            <div className="hd-ground" aria-label="Playing XI positions">
+              <svg className="hd-field-lines" viewBox="0 0 600 620" preserveAspectRatio="none" aria-hidden="true" fill="none">
+                <ellipse cx="300" cy="310" rx="295" ry="305" stroke="var(--tone)" strokeWidth="4" strokeDasharray="14 5" opacity=".6"/>
+                <ellipse cx="300" cy="310" rx="277" ry="285" stroke="#eeffd6" strokeWidth="2.5" opacity=".84"/>
+                <rect x="152" y="114" width="296" height="392" rx="148" stroke="#eeffd6" strokeWidth="2" strokeDasharray="7 6" opacity=".65"/>
+                <rect x="256" y="221" width="88" height="178" rx="4" fill="#94af57" opacity=".6"/>
+                <rect x="274" y="230" width="52" height="160" fill="#dcb97c"/>
+                <path stroke="white" strokeWidth="2" d="M269 252h62m-57 -12h52m-45 -5v23m38 -23v23M269 368h62m-57 12h52m-45 -18v23m38 -23v23"/>
+                <path stroke="#663e20" strokeWidth="4" strokeLinecap="round" d="M295 240h10m-10 140h10"/>
+              </svg>
+              {ids.map((id,i)=>{
+                const player=byId.get(id);
+                const badge=id && captain===id?"C":id && vice===id?"VC":player?.primaryRole==="Wicketkeeper"?"WK":"";
+                return <button type="button" key={i} aria-pressed={target===i} data-filled={!!player} title={player?.name}
+                  aria-label={"Position "+(i+1)+" · "+(player?.name||"Empty")+(badge?" · "+badge:"")}
+                  draggable={!!player} onDragStart={e=>drag(e,id)} onDragOver={e=>e.preventDefault()}
+                  onDrop={e=>{e.preventDefault();place(e.dataTransfer.getData("text/plain"),i)}}
+                  onClick={()=>{
+                    if(target===i)setTarget(null);
+                    else if(target!==null && ids[target])place(ids[target],i);
+                    else if(target!==null && id)place(id,target);
+                    else setTarget(i);
+                  }}>
+                  <span className="hd-field-marker">
+                    {player?<Photo p={player}/>:<Plus size={19}/>}
+                    <b>{i+1}</b>
+                    {badge && <em>{badge}</em>}
+                  </span>
+                  <strong>{player?.name||(target===i?"Choose player":"Add player")}</strong>
+                </button>;
+              })}
+            </div>
+            <div className="hd-field-actions ad-wrap">
+              <div className="ad-grow" role="status">
+                <strong>{selected?.name ?? (target===null?"Arrange your XI":"Position "+(target+1))}</strong>
+                <small>{selected?"Tap another spot to move or swap.":target===null?"Select a spot or drag a player onto the field.":"Choose a player from your squad or the field."}</small>
+              </div>
+              {selected && <>
+                <button className="ad-btn" aria-label="Captain" aria-pressed={captain===selected.id}
+                  onClick={()=>{c(captain===selected.id?undefined:selected.id);if(vice===selected.id)v(undefined);note("")}}>C</button>
+                <button className="ad-btn" aria-label="Vice-captain" aria-pressed={vice===selected.id}
+                  onClick={()=>{v(vice===selected.id?undefined:selected.id);if(captain===selected.id)c(undefined);note("")}}>VC</button>
+                <button className="ad-btn" onClick={()=>remove(selected.id)}>Remove</button>
+              </>}
+            </div>
+          </> : ids.map((id, i) => {
             const p = byId.get(id);
             return (
               <div
@@ -534,12 +620,7 @@ function Lineup({ team }: { team: Franchise }) {
                     </button>
                     <button
                       aria-label={"Remove " + p.name}
-                      onClick={() => {
-                        setSlots(ids.map((x) => (x === id ? "" : x)));
-                        if (captain === id) c(undefined);
-                        if (vice === id) v(undefined);
-                        note("");
-                      }}
+                      onClick={() => remove(id)}
                     >
                       ×
                     </button>
@@ -584,10 +665,10 @@ function Lineup({ team }: { team: Franchise }) {
                       <strong className="ad-grow">{p.name}</strong>
                       <button
                         className="ad-btn"
-                        disabled={chosen.length === 11}
+                        disabled={chosen.length === 11 && !(ground && selected)}
                         onClick={() => place(p.id, target ?? ids.indexOf(""))}
                       >
-                        + Add {target !== null ? "at " + (target + 1) : ""}
+                        {ground && selected ? "Replace #" + (target! + 1) : "+ Add" + (target !== null ? " at " + (target + 1) : "")}
                       </button>
                     </div>
                   ))}
@@ -607,6 +688,7 @@ function Lineup({ team }: { team: Franchise }) {
           disabled={saving}
           onClick={() => {
             setSlots(Array(11).fill(""));
+            setTarget(null);
             c(undefined);
             v(undefined);
             note("");

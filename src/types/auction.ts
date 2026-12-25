@@ -134,6 +134,7 @@ export interface AuctionSettings {
   openingQueue?: string[];
   customQueue?: string[];
   openingDelaySeconds?: number;
+  autoOpenNext?: boolean;
   autoCloseBidding?: boolean;
   playTeamAnthem?: boolean;
   openedAt?: number;

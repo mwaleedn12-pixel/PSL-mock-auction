@@ -55,7 +55,7 @@ export function warmHook(ctx: AudioContext | null, id: string) {
 }
 
 // An expired sale, mute, undo or room exit also cancels an outstanding decode.
-export function playHook(ctx: AudioContext | null, id: string, expiresAt: number, voice: boolean,
+export function playHook(ctx: AudioContext | null, id: string, expiresAt: number, _voice: boolean,
   selected?: string, startedAt?: number) {
   const tracks = playlists.get(id);
   if (!ctx || !tracks || expiresAt <= Date.now()) return () => {};
@@ -71,6 +71,9 @@ export function playHook(ctx: AudioContext | null, id: string, expiresAt: number
     gain?.disconnect();
   };
   async function play(context: AudioContext, options: string[]) {
+    // A click can resume the context asynchronously, especially after the
+    // browser restores a background tab. Don't discard a decoded clip early.
+    if(context.state!=="running")await context.resume();
     for (const name of options) {
       if (cancelled || Date.now() >= expiresAt) return;
       const bytes = await load(name);
@@ -78,7 +81,7 @@ export function playHook(ctx: AudioContext | null, id: string, expiresAt: number
       if (!bytes) continue;
       // decodeAudioData takes ownership of its argument.
       const buffer = await context.decodeAudioData(bytes.slice(0)).catch(() => null);
-      if (!buffer) { hooks.delete(name); continue; }
+      if (!buffer || buffer.duration<5) { hooks.delete(name); continue; }
       if (cancelled || context.state !== "running") return;
       start(context, buffer);
       return;
@@ -92,7 +95,7 @@ export function playHook(ctx: AudioContext | null, id: string, expiresAt: number
     source.buffer = buffer;
     gain = ctx.createGain();
     const now = ctx.currentTime;
-    const volume = voice ? 0.34 : 0.75;
+    const volume = 0.75;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(volume, now + 0.08);
     gain.gain.setValueAtTime(volume, now + duration - 0.3);

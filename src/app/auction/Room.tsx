@@ -28,12 +28,16 @@ import { playerColors } from "@/components/PlayerIdentity";
 import { useRoomPresence } from "./useRoomPresence";
 import { code, teams as orderedTeams } from "../admin/model";
 import { PlayerGrid } from "../admin/PlayerGrid";
+import { visibleInAuction } from "@/lib/platform";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PauseRequests, OwnerAlert } from "@/components/PauseRequests";
+import { TabRefresh } from "@/components/TabRefresh";
 import { useAuction } from "@/context/AuctionContext";
 import { getNextMinimumIncrement, validateBid } from "@/lib/rules";
 import { AudioToggle } from "@/components/AudioToggle";
 import { AuctionAnnouncementOverlay } from "@/components/AuctionAnnouncementOverlay";
 import { hasClip } from "@/lib/anthem";
+import { closingCall, soundEngine } from "@/lib/audio";
 import { RtmModal } from "@/components/RtmModal";
 import {
   colors,
@@ -45,8 +49,8 @@ import {
   teamName,
   useDesk,
 } from "../admin/model";
-import { Badge, Crest, Photo } from "../admin/ui";
-import type { Franchise, Player } from "@/types/auction";
+import { Amount, Badge, Crest, ModalBox, PanelTitle, Photo } from "../admin/ui";
+import type { Franchise, Player, WatchlistItem } from "@/types/auction";
 
 type Mode =
   | "Browse"
@@ -105,7 +109,7 @@ export function PlayerList({
   close?: () => void;
 }) {
   const {
-    players,
+    players: rawPlayers,
     franchises,
     settings,
     role,
@@ -115,12 +119,15 @@ export function PlayerList({
     currentPlayer,
     activeFranchise,
     toggleWatchlist,
+    wishlistBusy,wishlistIssue,
     watchlists,
   } = useAuction();
   const money = leagueMoney(settings);
   const local = isIPL(settings) ? "India" : "Pakistan";
   const manage = mode === "Manage player openings";
   const preparing = ["Ready", "Draft", "Configuration"].includes(auctionStatus);
+  const liveId=preparing ? undefined : currentPlayer?.id;
+  const players=useMemo(()=>rawPlayers.filter(p=>visibleInAuction(p,liveId)),[rawPlayers,liveId]);
   const canOpen =
     role === "admin" && auctionStatus === "Live" && !currentPlayer;
   const [filter, pick] = useState(["", "", "", ""]),
@@ -130,40 +137,46 @@ export function PlayerList({
     [order, sort] = useState(0);
 
   const editing = mode === "Open a player" || mode === "Change the queue";
+  const browsing=mode==="Browse" && role==="admin";
+  const filtered=filter.some(Boolean);
+  const advance=settings.autoOpenNext!==false;
   const active = !preparing && currentPlayer;
-  const upcoming = players.filter(
+  const upcoming = useMemo(()=>mode ? players.filter(
     (p) => p.status === "upcoming" && p !== active,
-  );
-  const unsold = players.filter((p) => p.status === "unsold");
+  ) : [],[players,mode,active]);
+  const unsold = useMemo(()=>mode ? players.filter((p) => p.status === "unsold") : [],[players,mode]);
   const pool = view === 2 ? unsold : upcoming;
-  const queued = lineup(
-    upcoming,
-    active ? settings.openingQueue : settings.customQueue,
-  );
+  const orderIds=active ? settings.openingQueue : settings.customQueue;
+  const queued = useMemo(()=>lineup(upcoming,orderIds),[upcoming,orderIds]);
   const queue = queued.map((p) => p.id);
   const move = (i: number, delta: number) => {
     const ids = queue.slice();
     ids.splice(i + delta, 0, ...ids.splice(i, 1));
     write(ids);
   };
-  const matches =
+  const matches = useMemo(()=>
     view === 1
       ? queued
       : pool.filter(
           (p) =>
             (p.name + " " + p.nationality)
               .toLowerCase()
-              .includes(q.toLowerCase()) &&
+              .includes(q.trim().toLowerCase()) &&
             (!filter[0] || filter[0] === p.primaryRole) &&
             (!filter[1] || filter[1] === money(p.basePrice)) &&
             (!filter[2] || filter[2] === (p.isOverseas ? "Overseas" : local)) &&
             (!filter[3] ||
               filter[3] === (p.isUncapped ? "Uncapped" : "Capped")),
-        );
+        ),[view,queued,pool,q,filter,local,settings]);
   const start = (ids: string[]) => {
     if (!canOpen || !ids.length) return;
     openRun(ids);
     close?.();
+  };
+  const openFirst=(id:string)=>{
+    const continueGroup=advance && view!==1 && filtered && mode!=="Change the queue";
+    const rest=continueGroup ? matches : view===1 ? queued : [];
+    start([id,...rest.filter(p=>p.id!==id).map(p=>p.id)]);
   };
   const run = () => {
     const list = matches.slice();
@@ -180,28 +193,32 @@ export function PlayerList({
             : a.name.localeCompare(b.name),
         );
     }
-    if (preparing) {
+    if (preparing || (browsing && active)) {
       write(list.map((p) => p.id));
+      if(browsing){close?.();return;}
       setView(1);
       return;
     }
     start(list.map((p) => p.id));
   };
   const teamId = activeFranchise?.id;
-  const watched = useMemo(() => teamId
-    ? new Set(watchlists.filter(w => w.franchiseId === teamId).map(w => w.playerId))
-    : undefined, [teamId, watchlists]);
+  const plans=useMemo(()=>new Map(watchlists.filter(w=>w.franchiseId===teamId).map(w=>[w.playerId,w])),[watchlists,teamId]);
+  const [plan,edit]=useState<string>();
+  const planned=plan && players.find(p=>p.id===plan);
+  const entry=plan && plans.get(plan);
+  const watched = useMemo(() => teamId?new Set(plans.keys()):undefined,[teamId,plans]);
   if (!mode)
     return (
       <>
-        <h2>
-          Players <Badge>{players.length}</Badge>
-        </h2>
+        {!activeFranchise && <PanelTitle title="Players" count={players.length}/>}
+        {wishlistIssue && <p className="ad-note" role="alert">{wishlistIssue}</p>}
+        {planned && entry && <BidPlan player={planned} item={entry} close={()=>edit(undefined)}/>}
         <PlayerGrid
           players={players}
           mine={activeFranchise?.id}
           liveId={["Live","Paused"].includes(auctionStatus) && currentPlayer && ["upcoming","live"].includes(currentPlayer.status) ? currentPlayer.id : undefined}
           watched={watched}
+          plans={plans}
           action={(p) => mineWatch(p)}
         />
       </>
@@ -250,9 +267,8 @@ export function PlayerList({
           </div>
           <div className="hd-run-help">
             <small>
-              <Play /> Start with the first player now. Each result stays on
-              screen for {settings.openingDelaySeconds ?? 5} s before the next
-              player opens.
+              <Play /> {advance?"Open each player in order.":"Open the first player and hold the rest for manual opening."}
+              {" "}Each result stays on screen for {settings.openingDelaySeconds ?? 5} s.
               {settings.playTeamAnthem !== false && (settings.openingDelaySeconds ?? 5) < 6 &&
                 franchises.some(f => hasClip(f.id)) && " A sale with music stays on screen for 6 s."}
             </small>
@@ -307,9 +323,9 @@ export function PlayerList({
                     className="ad-btn"
                     disabled={!matches.length}
                     onClick={() =>
-                      start([
+                      openFirst(
                         matches[Math.floor(Math.random() * matches.length)].id,
-                      ])
+                      )
                     }
                   >
                     Open a random player
@@ -348,6 +364,20 @@ export function PlayerList({
                 ))}
               </div>
             </>
+          )}
+          {role==="admin" && (browsing || manage || mode==="Open a player") && view!==1 && (
+            <div className="ad-inset ad-wrap hd-run-status">
+              <div className="ad-grow">
+                <strong><Zap size={15}/> Auto-open {advance?"on":"off"}</strong>
+                <small>{advance
+                  ? "Start a group to continue through its matches after each result."
+                  : "Each result waits for you to open the next player."}</small>
+              </div>
+              {browsing && (preparing || canOpen || (auctionStatus==="Live" && active)) && (
+                <button className="ad-btn ad-go" disabled={!matches.length || !!(active && active.status!=="upcoming")}
+                  onClick={run}>{preparing?"Save queue":active?"Replace next queue":"Start group"} ({matches.length})</button>
+              )}
+            </div>
           )}
           <strong>{matches.length} players</strong>
           <div className="ad-list">
@@ -389,6 +419,7 @@ export function PlayerList({
                   {money(p.basePrice)}
                 </b>
 
+                {browsing && canOpen && <button className="ad-btn ad-go" onClick={()=>openFirst(p.id)}>Open</button>}
                 {editing && (
                   <>
                     <button
@@ -427,7 +458,7 @@ export function PlayerList({
                       <button
                         className="ad-btn ad-go"
                         disabled={!canOpen}
-                        onClick={() => start([p.id])}
+                        onClick={() => openFirst(p.id)}
                       >
                         Open
                       </button>
@@ -494,17 +525,44 @@ export function PlayerList({
     return (
       activeFranchise &&
       !mode && (
+        <div className="hd-watch-actions">
         <button
           className="hd-watch"
+          disabled={wishlistBusy}
           aria-label={"Wishlist · " + name}
           aria-pressed={watched?.has(id)}
           onClick={() => toggleWatchlist(activeFranchise.id, id)}
         >
           {watched?.has(id) ? "★" : "☆"}
         </button>
+        {watched?.has(id) && <button className="ad-btn" aria-label={"Bid plan for "+name} onClick={()=>edit(id)}>Plan</button>}
+        </div>
       )
     );
   }
+}
+
+function BidPlan({player,item,close}:{player:Player;item:WatchlistItem;close:()=>void}){
+  const {editTarget,wishlistBusy,wishlistIssue}=useAuction();
+  const [amount,change]=useState(item.maxIntendedBid||0);
+  const [notes,write]=useState(item.notes||"");
+  const [priority,rank]=useState(item.priority);
+  return <ModalBox title="Private bid plan" onClose={close}>
+    <div className="ad-line"><Photo p={player}/><strong>{player.name}</strong></div>
+    <Amount label="Target price" optional value={amount} set={change}/>
+    <small>This is a reminder. You can still bid above your target.</small>
+    <div className="ad-switch" aria-label="Priority">
+      {(["High","Medium","Low"] as const).map(level=><button key={level} aria-pressed={priority===level} onClick={()=>rank(level)}>{level}</button>)}
+    </div>
+    <label className="ad-field">Private notes
+      <textarea value={notes} maxLength={300} rows={3} onChange={e=>write(e.target.value)}/>
+    </label>
+    {wishlistIssue && <p role="alert">{wishlistIssue}</p>}
+    <button className="ad-btn ad-go" disabled={wishlistBusy||amount<0||!Number.isSafeInteger(amount)}
+      onClick={async()=>{if(await editTarget({...item,priority,notes:notes.trim(),maxIntendedBid:amount||undefined}))close()}}>
+      {wishlistBusy?"Saving…":"Save bid plan"}
+    </button>
+  </ModalBox>;
 }
 
 export function lineup(players: Player[], ids: string[] = []) {
@@ -524,6 +582,19 @@ function Faces({ players }: { players: Player[] }) {
   ) : null;
 }
 
+function DecisionClock({ deadline }: { deadline?: number }) {
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    const interval=setInterval(()=>{
+      setNow(Date.now());
+      if(Date.now()>=(deadline??0))clearInterval(interval);
+    },250);
+    return ()=>clearInterval(interval);
+  },[deadline]);
+  const remaining=Math.ceil(((deadline??0)-now)/1000);
+  return <b>{remaining>0 ? remaining+"s" : "…"}</b>;
+}
+
 export function Room({
   navigation,
   bright,
@@ -537,7 +608,7 @@ export function Room({
 }) {
   const app = useAuction();
   const {
-    players,
+    players: rawPlayers,
     franchises,
     settings,
     auctionStatus: status,
@@ -549,11 +620,24 @@ export function Room({
     eventLogs,
   } = app;
   const { notice, feedback } = useDesk();
-  const { present, people } = useRoomPresence(
+  const liveId=["Live","Paused"].includes(status) ? p?.id : undefined;
+  const players=useMemo(()=>rawPlayers.filter(x=>visibleInAuction(x,liveId)),[rawPlayers,liveId]);
+  const { present, people,ready,joined,sending,issue,toggleReady,visits } = useRoomPresence(
     settings.id,
     role === "team_owner" ? mine?.id : undefined,
+    role === "admin",
   );
+  const activity=useMemo(()=>{
+    const attendance=visits.flatMap(v=>{
+      const club=franchises.find(f=>f.id===v.team);
+      if(v.team && !club)return [];
+      const person=club ? teamName(club)+" owner" : "Auctioneer";
+      return [{...v,description:person+(v.entered?" joined the room.":" left the room.")}];
+    });
+    return [...attendance,...eventLogs].sort((a,b)=>b.timestamp-a.timestamp).slice(0,12);
+  },[visits,franchises,eventLogs]);
   const online = franchises.filter((f) => present.has(f.id)).length;
+  const readyCount=franchises.filter(f=>ready.has(f.id)).length;
   const clubs = franchises
     .slice()
     .sort(
@@ -568,13 +652,49 @@ export function Room({
   const [mode, dialog] = useState<Mode | null>(null);
   const money = leagueMoney(settings);
   const [viewTeam, view] = useState("");
+  const favoriteKey="hammerdown.follow."+settings.id;
+  const [favorite,follow]=useState("");
+  useEffect(()=>{
+    if(role!=="spectator"){follow("");return}
+    try {follow(localStorage.getItem(favoriteKey)||"")}catch{follow("")}
+  },[favoriteKey,role]);
+  const setFavorite=(id:string)=>{
+    follow(id);
+    try {if(id)localStorage.setItem(favoriteKey,id);else localStorage.removeItem(favoriteKey)}catch{}
+  };
+  const followed=role==="spectator" && clubs.find(f=>f.id===favorite);
   const team = clubs.find((f) => f.id === viewTeam);
   const last = eventLogs.find((e) => e.type === "sold" || e.type === "unsold");
   const close = () => dialog(null);
-  const available = players.filter(
+  useEffect(()=>{
+    if(!admin || mode || (!live && !paused) || app.rtmState?.active)return;
+    const keydown=(e:KeyboardEvent)=>{
+      if(e.repeat || e.defaultPrevented || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.code!=="KeyP")return;
+      if(document.querySelector("dialog[open]") || (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input,textarea,select"))))return;
+      e.preventDefault();
+      if(paused)app.resumeAuction();else app.pauseAuction();
+    };
+    window.addEventListener("keydown",keydown);
+    return ()=>window.removeEventListener("keydown",keydown);
+  },[admin,mode,live,paused,app.pauseAuction,app.resumeAuction,app.rtmState]);
+  const purchases=useMemo(()=>{
+    const sold=new Set(players.filter(player=>player.status==="sold").map(player=>player.id));
+    return eventLogs.filter(e=>e.type==="sold" && e.playerId && sold.has(e.playerId))
+      .sort((a,b)=>b.timestamp-a.timestamp).filter(e=>sold.delete(e.playerId!)).slice(0,5);
+  },[players,eventLogs]);
+  const available = useMemo(()=>players.filter(
     (x) => x.status === "upcoming" && (lobby || x !== p),
-  );
+  ),[players,lobby,p]);
+  const counts=useMemo(()=>{
+    const count=new Map<string,number>();
+    for(const player of available)count.set(player.primaryRole,(count.get(player.primaryRole)??0)+1);
+    return count;
+  },[available]);
+  const unsoldCount=useMemo(()=>players.filter(x=>x.status==="unsold").length,[players]);
+  const bidSeconds=settings.defaultTimerSeconds || 30;
   const leader = franchises.find((t) => t.id === bid?.franchiseId);
+  const call=live && bid && bid.playerId===p?.id && app.isTimerRunning && !app.rtmState?.active
+    ? closingCall(timer,bidSeconds) : "";
   const next = bid
     ? bid.amount + getNextMinimumIncrement(bid.amount, settings.basePrices)
     : p?.basePrice || 0;
@@ -589,10 +709,10 @@ export function Room({
     }
   };
   const opened = (live || paused) && p && ["upcoming", "live"].includes(p.status);
-  const queued = lineup(
+  const queued = useMemo(()=>lineup(
     available,
     p && !lobby ? settings.openingQueue : settings.customQueue,
-  );
+  ),[available,p,lobby,settings.openingQueue,settings.customQueue]);
   const editQueue = (
     <button
       className="ad-btn hd-edit-queue"
@@ -611,7 +731,8 @@ export function Room({
             data-online={present.has(f.id)}
             role="button"
             tabIndex={0}
-            aria-label={"View " + teamName(f) + " squad"}
+            aria-label={"View " + teamName(f) + " squad · Owner " + (present.has(f.id)?"in room":"away")}
+            title={present.has(f.id)?"Owner in room":"Owner away"}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -627,7 +748,8 @@ export function Room({
             <div className="ad-line">
               <Crest team={f} />
               <div>
-                <strong>{teamName(f)}</strong>
+                <strong><i className="hd-seat-light" aria-hidden="true"/>{teamName(f)}</strong>
+                {followed===f && <small>★ Following</small>}
                 {lobby && <small>{f.ownerName || "No owner"}</small>}
               </div>
             </div>
@@ -667,7 +789,7 @@ export function Room({
   const setupUrl = "/admin#" + settings.id;
   return (
     <div className="live-desk" ref={stage}>
-      <RtmModal />
+      {mine && <RtmModal />}
       {feedback && <button className="ad-toast" onClick={() => notice("")}>
         <span role="alert">{feedback}</span> ×
       </button>}
@@ -698,7 +820,7 @@ export function Room({
               <Badge>
                 {settings.autoCloseBidding === false
                   ? "Manual close"
-                  : "Auto · " + settings.defaultTimerSeconds + " s"}
+                  : "Auto · " + bidSeconds + " s"}
               </Badge>
             )}
             <time>
@@ -706,6 +828,7 @@ export function Room({
             </time>
           </div>
           <div className="hd-tools">
+            <TabRefresh label="Auction room" reload={()=>app.refreshAuction()}/>
             {admin && (
               <button
                 className="ad-btn"
@@ -740,6 +863,7 @@ export function Room({
             </a>
           </div>
         </div>
+        {mine && live && <PauseRequests/>}
         {admin && status !== "Completed" && (
           <div className="hd-room-actions">
             {lobby && (
@@ -767,6 +891,8 @@ export function Room({
                 <button
                   className="ad-btn"
                   onClick={paused ? app.resumeAuction : app.pauseAuction}
+                  title="Pause or resume · Shift + P" aria-keyshortcuts="Shift+P"
+                  disabled={live && !!app.rtmState?.active}
                 >
                   {paused ? "Resume" : "Pause"}
                 </button>
@@ -796,6 +922,24 @@ export function Room({
         )}
       </header>
       {navigation}
+      {role==="spectator" && <div className="hd-follow ad-wrap" style={followed?colors(followed):undefined}>
+        <label>Follow a team
+          <select value={followed?followed.id:""} onChange={e=>setFavorite(e.target.value)}>
+            <option value="">All franchises</option>
+            {clubs.map(f=><option key={f.id} value={f.id}>{teamName(f)}</option>)}
+          </select>
+        </label>
+        {followed && <>
+          <Crest team={followed}/>
+          <span><strong>{money(followed.remainingPurse)}</strong> left</span>
+          <span>{roster(players,followed).length}/{settings.maxSquadSize} players</span>
+          <strong role="status">{leader===followed && opened && bid?"Leading at "+money(bid.amount)
+            :purchases[0]?.franchiseId===followed.id?"Latest purchase · "+purchases[0].playerName:""}</strong>
+          <button className="ad-btn" onClick={()=>{view(followed.id);dialog("Squad")}}>View squad</button>
+        </>}
+      </div>}
+      {admin && <PauseRequests/>}
+      <OwnerAlert inRoom/>
       {app.roomIssue && (
         <div role="alert" className="ad-note">
           {app.roomIssue}{" "}
@@ -823,7 +967,12 @@ export function Room({
           {opened ? (
             <>
               <div className="ad-wrap">
-                <Badge>LIVE LOT</Badge>
+                <Badge>{app.rtmState?.active ? "RIGHT TO MATCH" : "LIVE LOT"}</Badge>
+                {app.rtmState?.active && <span role="status">
+                  {app.rtmState.answer ? "Confirming decision…" :
+                    "Waiting for " + (app.rtmState.stage === "awaiting_raise"
+                      ? app.rtmState.highestBidderFranchiseName : app.rtmState.originalFranchiseName)}
+                </span>}
                 {settings.openedAt && (
                   <CountdownLabel from={settings.openedAt} />
                 )}
@@ -852,10 +1001,11 @@ export function Room({
                 </div>
                 <div
                   className="bid-panel"
+                  data-urgent={live && app.isTimerRunning && timer<=5 && timer>0}
                   style={leader ? colors(leader) : undefined}
                 >
                   <small>{bid ? "CURRENT BID" : "OPENS AT"}</small>
-                  <h1>{money(bid?.amount || p.basePrice)}</h1>
+                  <h1 key={bid?.id || p.id} aria-live="polite">{money(bid?.amount || p.basePrice)}</h1>
                   <div
                     className="hd-clock"
                     style={
@@ -863,33 +1013,34 @@ export function Room({
                         "--progress":
                           Math.min(
                             100,
-                            (timer / settings.defaultTimerSeconds) * 100,
+                            (timer / bidSeconds) * 100,
                           ) + "%",
                       } as React.CSSProperties
                     }
                   >
                     {leader ? <Crest team={leader} /> : <Gavel />}
-                    <b>{timer}</b>
+                    {app.rtmState?.active ? <DecisionClock deadline={app.rtmState.expiresAt}/> : <b>{timer}</b>}
                   </div>
                   <b>{leader?.name || "Awaiting a bid"}</b>
                   {leader && leader === mine && <span>Your team leads</span>}
                 </div>
               </div>
-              <div
+              {!app.rtmState?.active && <div
                 className="hd-time"
+                data-urgent={live && app.isTimerRunning && timer<=5 && timer>0}
                 style={leader ? colors(leader) : undefined}
               >
                 <div className="ad-wrap">
-                  <strong className="ad-grow">
+                  <strong className="ad-grow" role="status">
                     {app.isTimerRunning
-                      ? "BIDDING TIME"
+                      ? call || "BIDDING TIME"
                       : paused
                         ? "PAUSED"
                         : "AWAITING AUCTIONEER"}
                   </strong>
                   <b>{timer} s</b>
                 </div>
-                <progress value={timer} max={settings.defaultTimerSeconds} />
+                <progress value={timer} max={bidSeconds} />
                 {blockedReason && <div className="hd-bid-warning" role="status">{blockedReason}</div>}
                 {mine && !blockedReason && myStatus !== "out" && (
                   <div>
@@ -902,8 +1053,8 @@ export function Room({
                     )}
                   </div>
                 )}
-              </div>
-              {admin && (
+              </div>}
+              {admin && !app.rtmState?.active && (
                 <div className="ad-wrap">
                   {live && !app.isTimerRunning && !app.rtmState && (
                     <button className="ad-btn" onClick={app.resumeAuction}>
@@ -913,9 +1064,9 @@ export function Room({
                   <button
                     disabled={!live || !bid || !!app.rtmState}
                     className="ad-btn ad-go"
-                    onClick={() => app.finalizePlayer(true)}
+                    onClick={() => {soundEngine.unlock();app.finalizePlayer(true)}}
                   >
-                    Sold {leader && "to " + leader.name}
+                    Sell {leader && "to " + teamName(leader)}
                   </button>
                   <button
                     className="ad-btn"
@@ -926,7 +1077,7 @@ export function Room({
                   </button>
                 </div>
               )}
-              {mine && (
+              {mine && !app.rtmState?.active && (
                 <div className="ad-wrap">
                   <button
                     className="ad-btn ad-go ad-grow"
@@ -994,7 +1145,7 @@ export function Room({
                 {roleList.map((r, i) => (
                   <span key={r}>
                     {roles[r]}{" "}
-                    <b>{available.filter((x) => x.primaryRole === r).length}</b>{" "}
+                    <b>{counts.get(r)??0}</b>{" "}
                     {["Batters", "Bowlers", "All-rounders", "Keepers"][i]}
                   </span>
                 ))}
@@ -1035,7 +1186,7 @@ export function Room({
                       <button
                         className="ad-btn"
                         disabled={!live || !!p}
-                        onClick={() => app.openRun([queued[0].id])}
+                        onClick={() => app.openRun(queued.map(player=>player.id))}
                       >
                         <Play /> Open {queued[0].name}
                       </button>
@@ -1065,11 +1216,13 @@ export function Room({
                 </h1>
                 <p>
                   {franchises.length} teams · {players.length} players ·{" "}
-                  {players.filter((x) => x.status === "unsold").length} unsold
+                  {unsoldCount} unsold
                 </p>
                 {admin && lobby && (
                   <div className="hd-preflight">
                     <small>BEFORE THE FIRST BID</small>
+                    <strong>{readyCount} of {franchises.length} teams ready · {online} online</strong>
+                    {readyCount<franchises.length && <p>Waiting for {clubs.filter(t=>!ready.has(t.id)).map(code).join(", ")}</p>}
                     <strong>1 · Player order</strong>
                     <p>
                       {settings.customQueue?.length
@@ -1094,7 +1247,7 @@ export function Room({
                       2 · Automatic close{" "}
                       {settings.autoCloseBidding === false
                         ? "· Off"
-                        : "· " + settings.defaultTimerSeconds + " s"}
+                        : "· " + bidSeconds + " s"}
                     </strong>
                     <button
                       className="ad-btn"
@@ -1114,6 +1267,13 @@ export function Room({
                     </div>
                   </div>
                 )}
+                {lobby && mine && <div className="ad-wrap">
+                  <button className="ad-btn ad-go" disabled={sending || (!joined && !issue)}
+                    aria-pressed={ready.has(mine.id)} onClick={toggleReady}>
+                    {sending?"Updating…":ready.has(mine.id)?"✓ Ready · Undo":"I'm ready"}
+                  </button>
+                  <span role="status">{issue || readyCount+" of "+franchises.length+" teams ready"}</span>
+                </div>}
                 {!admin && (
                   <p>
                     The auctioneer will start the auction.
@@ -1134,7 +1294,7 @@ export function Room({
                   const angle = (2 * Math.PI * i) / clubs.length,
                     isHere = present.has(f.id);
                   const label =
-                    teamName(f) + (isHere ? " · In the room" : " · Offline");
+                    teamName(f) + (ready.has(f.id) ? " · Ready" : isHere ? " · In the room" : " · Offline");
                   return (
                     <span
                       key={f.id}
@@ -1148,7 +1308,7 @@ export function Room({
                       }}
                     >
                       <Crest team={f} />
-                      <b>{code(f)}</b>
+                      <b>{code(f)}{ready.has(f.id)?" ✓":""}</b>
                     </span>
                   );
                 })}
@@ -1159,6 +1319,10 @@ export function Room({
         {rail(clubs.slice(split))}
       </div>
       {mine && <OwnerBar team={mine} />}
+      {purchases.length>0 && <section className="hd-recent" aria-label="Latest sales">
+        <strong>Latest sales</strong>
+        {purchases.map(e=><span key={e.id}>{e.playerName} · {e.franchiseName} <b>{money(e.amount||0)}</b></span>)}
+      </section>}
       <div className="ad-duo">
         <section className="ad-inset">
           <div className="ad-line">
@@ -1168,9 +1332,7 @@ export function Room({
             </button>
           </div>
           {roleList.map((r) => {
-            const n = players.filter(
-              (x) => x.primaryRole === r && x.status === "upcoming",
-            ).length;
+            const n = counts.get(r)??0;
             return (
               <div className="ad-line ad-row" key={r}>
                 {r}
@@ -1186,17 +1348,15 @@ export function Room({
         </section>
         <section className="ad-inset">
           <h3>Activity</h3>
-          {!eventLogs.length && <p>Waiting for the first action.</p>}
-          {eventLogs
-            .slice()
-            .sort((a, b) => b.timestamp - a.timestamp)
-            .slice(0, 7)
-            .map((e) => (
-              <div className="ad-row ad-line" key={e.id}>
+          {!activity.length && <p>Waiting for the first action.</p>}
+          <div className="hd-room-log" role="log" aria-label="Room activity">
+          {activity.map((e) => (
+              <div className="ad-row ad-line" key={e.id} data-visit={"entered" in e ? e.entered?"in":"out":undefined}>
                 <small>{new Date(e.timestamp).toLocaleTimeString()}</small>
                 {e.description}
               </div>
             ))}
+          </div>
         </section>
       </div>
       {mode && (
@@ -1224,7 +1384,7 @@ export function Room({
                 {franchises.map((t) => (
                   <Badge key={t.id}>
                     <Crest team={t} />
-                    {t.shortName}
+                    {t.shortName} · {ready.has(t.id)?"Ready":present.has(t.id)?"Online":"Offline"}
                   </Badge>
                 ))}
               </div>

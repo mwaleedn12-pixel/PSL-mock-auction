@@ -1,3 +1,5 @@
+@import "./live-controls.css";
+
 .hd.ad:not([data-theme="bright"]) {
   --surface: #111b2b;
   --surface2: #1c2b44;
@@ -987,7 +989,8 @@
 .hp-players article:hover {border-color:#81c0fb}
 .hp-players small {display:block;margin-top:4px}
 .hp-players .ad-grow {overflow-wrap:anywhere}
-.hp-players [data-hidden=true] strong {opacity:.55;text-decoration:line-through}
+.hp-players [data-hidden=true] strong {color:var(--title)}
+.hp-players [data-hidden=true] .ad-grow small:last-child {color:var(--accent,#f6c86c)}
 .hd.ad .hp-players .ad-btn {min-height:36px;padding:6px 9px;font-size:12px}
 .hd.ad .ad-switch {flex-wrap:wrap;max-width:100%}
 .hd.stadium .live-desk>nav.ad-tabs {padding:7px;border-radius:18px;border:1px solid #9ab8ed50;background:linear-gradient(115deg,#233758eb,#152039ec);box-shadow:0 6px 24px #06112b25;scrollbar-width:thin}

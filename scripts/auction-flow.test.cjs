@@ -13,6 +13,7 @@ function compile(file){
  return ts.transpileModule(fs.readFileSync(file,"utf8"),{fileName:file,compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText
 }
 require.extensions[".tsx"]=require.extensions[".ts"]=(m,file)=>m._compile(compile(file),file)
+process.env.NEXT_PUBLIC_SALE_CLIPS="iu-01,iu-02"
 const {newDraft}=require('../src/app/admin/model')
 const file=require.resolve('../src/context/AuctionContext')
 const js=compile(file), db=new PGlite()
@@ -22,6 +23,7 @@ assert.equal(new Set(ids).size,8)
 const state={...newDraft({defaultTimerSeconds:30,openingDelaySeconds:2},"QA",""),currentPlayerIndex:-1,auctionStatus:"Ready",currentBids:[],franchiseStatuses:{},timer:30,isTimerRunning:false,timerExpiresAt:null,rtmState:null,announcementOverlay:null,watchlists:[],messages:[],eventLogs:[],rulePreset:"PSL12"}
 state.players=structuredClone(require('../src/data/initialPlayers').INITIAL_PLAYERS)
 const clubs=state.franchises
+const host=crypto.randomUUID()
 const [one,two,three]=state.players
 for (const p of [one,two,three]) Object.assign(p,{status:"upcoming",basePrice:6000000,previousFranchiseId:undefined})
 one.previousFranchiseId=clubs[0].id
@@ -37,20 +39,32 @@ async function relay(){
 }
 function mount(i) {
  const profile={role:i===8?"admin":"team_owner",display_name:"Test "+i,franchise_id:clubs[i]?.id}
- const user=i===9?null:{user:{id:ids[i]||crypto.randomUUID(),email:"qa@example.invalid"}}
+ const user=i===9?null:{user:{id:ids[i]||host,email:"qa@example.invalid"}}
  const socket=sockets[i]={online:true}
  const client={
   auth:{onAuthStateChange(fn){fn('INITIAL_SESSION',user);return {data:{subscription:{unsubscribe(){}}}}}},
-  from(table){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:table==="psl_user_roles"?profile:null}),order:async()=>({data:[]})}},
-  channel(name){return {on(type,config,fn){if(config.table==="psl_auction_rooms")socket.event=fn;return this},subscribe(fn){if(fn){socket.status=fn;fn("SUBSCRIBED")}return this},unsubscribe(){}}},
+  from(table){return {select(){return this},eq(){return this},
+    maybeSingle:async()=>({data:table==="psl_user_roles"?profile:(await db.query("select watchlists from psl_private_team_state where franchise_id=$1",[profile.franchise_id])).rows[0]}),
+    order:async()=>({data:(await db.query("select * from psl_auction_owner_messages order by created_at desc")).rows})}},
+  channel(name){return {on(type,config,fn){
+    if(config.table==="psl_auction_rooms")socket.event=fn
+    if(config.table==="psl_auction_owner_messages")socket.message=fn
+    return this},subscribe(fn){if(fn){if(name==="psl_live_auction_channel")socket.status=fn;fn("SUBSCRIBED")}return this},unsubscribe(){}}},
   async rpc(fn,p){
    try{
-    await db.transaction(async tx=>{
-     await tx.query("select set_config('test.uid',$1,true)",[ids[i]])
+    const data=await db.transaction(async tx=>{
+     await tx.query("select set_config('test.uid',$1,true)",[ids[i]||host])
+     if(fn==="psl_post_owner_message")return (await tx.query("select * from psl_post_owner_message($1)",[p.p_message])).rows[0]
+     if(fn==="psl_save_my_watchlist")return tx.query("select psl_save_my_watchlist($1)",[JSON.stringify(p.p_watchlist)])
      if(fn==="psl_save_auction_state")await tx.query("select psl_save_auction_state('psl12-main',$1)",[JSON.stringify(p.p_state)])
      else if(fn==="psl_rtm_choice")await tx.query("select psl_rtm_choice($1,$2,$3,$4,$5)",[p.choice,p.amount,p.deadline,p.player,p.auction])
      else throw Error(fn)
     })
+    if(fn==="psl_post_owner_message"){
+      for(const s of sockets)if(s.online)s.message?.({eventType:"INSERT",new:data})
+      return {data}
+    }
+    if(fn==="psl_save_my_watchlist")return {}
     await relay()
     return {}
    }catch(e){return {error:e}}
@@ -73,6 +87,10 @@ async function main(){
  create function psl_my_role() returns text language sql as $$select role from psl_user_roles where user_id=auth.uid()$$;
  create table psl_auction_rooms(room_id text primary key,state jsonb);`)
  const sql=fs.readFileSync("supabase/role_security.sql","utf8"), pos=sql.indexOf("CREATE OR REPLACE FUNCTION public.psl_save_auction_state")
+ await db.exec("create table auth.users(id uuid primary key);create function psl_is_auctioneer() returns boolean language sql as $$select psl_my_role()='admin'$$;")
+ await db.exec(sql.slice(sql.indexOf("CREATE TABLE IF NOT EXISTS public.psl_private_team_state"),sql.indexOf("CREATE OR REPLACE FUNCTION public.psl_delete_owner_message")))
+ for(const id of [...ids,host])await db.query("insert into auth.users values($1)",[id])
+ await db.query("insert into psl_user_roles values($1,'admin',null,'Host')",[host])
  await db.exec(sql.slice(pos,sql.indexOf("$$;",pos)+3))
  await db.exec(fs.readFileSync("supabase/rtm.sql","utf8"))
  await db.query("insert into psl_auction_rooms values ('psl12-main',$1)",[JSON.stringify(state)])
@@ -92,11 +110,34 @@ async function main(){
  await sync(u=>u.auctionStatus==="Live","start")
  admin().openRun([one.id,two.id])
  await sync(u=>u.currentPlayer?.id===one.id,"opening")
+ users[0].toggleWatchlist(clubs[0].id,one.id)
+ await until(()=>users[0].watchlists.length===1,"add wishlist")
+ assert.equal(await users[0].editTarget({...users[0].watchlists[0],notes:"private test",maxIntendedBid:7000000}),true)
+ await until(()=>users[0].watchlists[0]?.notes==="private test","edit target")
+ await users[0].refreshAuction(true)
+ assert.ok(users.slice(1).every(u=>!u.watchlists.length))
+ assert.ok(!JSON.stringify(await read()).includes("private test"))
+ assert.equal(await viewers().sendMessage("owners","Pause requested"),false)
+ const request="Pause requested · "+state.settings.id
+ assert.ok(await users[0].sendMessage("owners",request))
+ await until(()=>admin().messages.some(m=>m.text===request && m.franchiseId===clubs[0].id),"admin gets pause request")
+ users[0].pauseAuction()
+ assert.equal(admin().auctionStatus,"Live")
+ assert.ok(!viewers().messages.some(m=>m.text===request))
+ const msg=admin().messages.find(m=>m.text===request)
+ assert.ok(await admin().sendMessage("owners","Pause declined · "+state.settings.id+" · "+msg.id))
+ await until(()=>users[0].messages.some(m=>m.text.endsWith(msg.id)),"decline acknowledgement")
+ console.log("PASS private target, tab refresh, pause request, admin response, spectator isolation")
  assert.equal((await viewers().placeBid(clubs[0].id)).success,false)
  const race=await Promise.all([users[2].placeBid(),users[3].placeBid()])
  assert.equal(race.filter(r=>r.success).length,1,JSON.stringify(race))
  await sync(u=>u.currentBids.length===1,"race")
+ sockets[7].online=false
  users[1].skipCurrentPlayer()
+ await until(()=>admin().franchiseStatuses[clubs[1].id]==="skipped","skip received")
+ assert.notEqual(users[7].franchiseStatuses[clubs[1].id],"skipped")
+ await users[7].refreshAuction()
+ sockets[7].online=true
  await sync(u=>u.franchiseStatuses[clubs[1].id]==="skipped","skip")
  admin().pauseAuction()
  await sync(u=>u.auctionStatus==="Paused","pause")
@@ -132,6 +173,8 @@ async function main(){
  assert.ok(users.every(u=>u.currentPlayer?.status==="upcoming" && !u.rtmState))
  admin().finalizePlayer(true)
  await sync(u=>u.rtmState?.stage==="prompt_rtm","RTM")
+ assert.match(await admin().respondRtm("exercise"),/Only the acting/)
+ assert.match(await users[1].respondRtm("decline"),/Only the acting/)
  assert.equal(await users[0].respondRtm("exercise"),"")
  await sync(u=>u.rtmState?.stage==="awaiting_raise","exercise")
  assert.equal(await users[1].respondRtm("raise",15000000),"")
@@ -144,26 +187,67 @@ async function main(){
  await sleep(2150)
  assert.ok(users.every(u=>!u.currentPlayer&&!u.isTimerRunning&&u.franchises[0].remainingPurse===purse))
  console.log("PASS reconnect, RTM exercise, raise, match, sale, refund and manual hold")
+ // Shorten just the fixture deadline and drop one subscribed owner's sale update.
+ admin().openRun([one.id])
+ await sync(u=>u.currentPlayer?.id===one.id,"open timeout lot")
+ assert.ok((await users[1].placeBid()).success)
+ await sync(u=>u.highestBid,"timeout lot bid")
+ const before=admin().franchises[1].remainingPurse
+ admin().finalizePlayer(true)
+ await sync(u=>u.rtmState?.stage==="prompt_rtm","RTM timeout")
+ await db.query("update psl_auction_rooms set state=jsonb_set(state,'{rtmState,expiresAt}',to_jsonb($1::bigint))",[Date.now()+550])
+ await relay()
+ sockets[0].online=false
+ await sync(u=>!u.rtmState && u.currentPlayer?.status==="sold" &&
+    u.announcementOverlay?.type==="sold" && u.announcementOverlay.franchise.id===clubs[1].id,"timeout sale")
+ sockets[0].online=true
+ assert.equal(admin().franchises[1].remainingPurse,before-one.basePrice)
+ assert.ok(admin().undoLastAuctionResult().success)
+ await sync(u=>!u.currentPlayer && u.franchises[1].remainingPurse===before,"timeout undo")
+ console.log("PASS RTM expiry sells once to the leader and a missed update recovers the sold card")
  admin().updateSettings({defaultTimerSeconds:5,autoCloseBidding:true})
+ const audio=require("../src/lib/audio").soundEngine
+ const closing=[]
+ const speak=audio.speakAnnouncement
+ audio.speakAnnouncement=function(text,replace){
+   if(/^Going (once|twice)/.test(text))closing.push(text)
+   return speak.call(this,text,replace)
+ }
  await sync(u=>u.settings.defaultTimerSeconds===5,"timer settings")
  admin().openRun([two.id,three.id])
  await sync(u=>u.currentPlayer?.id===two.id,"manual open")
  await until(()=>users.every(u=>u.currentPlayer?.status==="unsold"),"auto unsold",7500)
  await sync(u=>u.currentPlayer?.id===three.id,"next")
+ assert.deepEqual(closing,[],"No calls without a bid")
  assert.ok((await users[3].placeBid()).success)
  await sync(u=>u.highestBid,"final bid")
  await until(()=>users.every(u=>u.currentPlayer?.status==="sold"),"auto sold",7500)
+ audio.speakAnnouncement=speak
+ assert.deepEqual(closing,["Going once.","Going twice."])
+ console.log("PASS closing calls only on the active bid before automatic sale")
  admin().pauseAuction()
  await sync(u=>u.auctionStatus==="Paused","pause during sale")
  admin().resumeAuction()
  await sync(u=>u.auctionStatus==="Live" && !u.isTimerRunning,"no restart after sale")
  await sync(u=>!u.currentPlayer,"no automatic opening")
- admin().openRun([one.id])
+ admin().updateSettings({autoOpenNext:false,playTeamAnthem:true})
+ await sync(u=>u.settings.autoOpenNext===false,"manual advance")
+ const held=state.players[4].id
+ admin().openRun([one.id,held,held])
  await sync(u=>u.currentPlayer?.id===one.id,"explicitly reopen")
  assert.ok((await users[0].placeBid()).success)
  await sync(u=>u.highestBid,"last bid")
+ const sales=[]
+ audio.announceSale=(...args)=>sales.push(args)
  admin().finalizePlayer(true)
- await sync(u=>!u.currentPlayer,"end of queue")
+ await sync(u=>u.announcementOverlay?.anthemClip?.startsWith("iu-"),"shared anthem")
+ const result=admin().announcementOverlay
+ assert.equal(result.expiresAt-result.startedAt,6000)
+ assert.ok(users.every(u=>u.announcementOverlay.anthemClip===result.anthemClip))
+ assert.equal(sales.length,0)
+ await until(()=>users.every(u=>!u.currentPlayer),"end of queue",8500)
+ assert.ok(users.every(u=>u.settings.customQueue[0]===held && !u.isTimerRunning))
+ console.log("PASS manual sale, music instead of speech, shared 6s celebration, auto-open off preserves queue")
  admin().finishAuction()
  await sync(u=>u.auctionStatus==="Completed","finish")
  console.log("PASS unsold, next player, sold, manual reopen, completion and spectator synchronization")

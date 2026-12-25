@@ -108,9 +108,12 @@ const html=render(Pool);
 assert.match(html,/188 players · 8 teams/);
 assert.match(html,/6 unmatched/);
 assert.match(html,/Link player names/);
-assert.match(html,/Export to Excel \(309\)/);
+const publicCount=starter.filter(p=>!!p.photoUrl).length;
+assert.ok(publicCount<starter.length);
+assert.ok(html.includes("Export to Excel ("+publicCount+")"));
+assert.doesNotMatch(html,/Hidden players/);
 assert.equal((html.match(/<article/g)||[]).length,36);
-assert.match(html,/273 remaining/);
+assert.ok(html.includes((publicCount-36)+" remaining"));
 const prev=render(PoolDialog,{popup:{kind:"history",team:room.franchises[0]}});
 assert.match(prev,/Last price/);
 assert.equal((prev.match(/<article/g)||[]).length,24);
@@ -213,6 +216,24 @@ app.role="team_owner";
 app.activeFranchise=room.franchises[0];
 app.isTimerRunning=true;
 app.bidPending=true;
+assert.match(render(Room),/Request pause/);
+const {pauseInbox,pauseText,declineText}=require("../src/components/PauseRequests");
+const request={id:"request",timestamp:100,channel:"owners",franchiseId:app.activeFranchise.id,senderRole:"team_owner",text:pauseText("A")};
+const fake={...request,text:declineText("A",request.id)};
+assert.equal(pauseInbox([request],"B",0,101).requests.size,0);
+assert.equal(pauseInbox([request],"A",0,120100).requests.size,0);
+assert.equal(pauseInbox([request],"A",101,102).requests.size,0);
+assert.equal(pauseInbox([request,fake],"A",0,101).declined.size,0);
+assert.equal(pauseInbox([request,{...fake,senderRole:"admin"}],"A",0,101).declined.size,1);
+app.watchlists=[{franchiseId:app.activeFranchise.id,playerId:app.currentPlayer.id}];
+assert.match(render(Room),/Wishlist · .* is open for bids/);
+app.currentBids=[{franchiseId:app.activeFranchise.id},{franchiseId:"other",franchiseName:"Rivals",amount:7000000}];
+assert.match(render(Room),/Outbid on/);
+app.currentBids=[];app.watchlists=[];
+app.timer=5;
+assert.match(render(Room),/data-urgent="true"/);
+app.timer=30;
+console.log("PASS pause request scope, expiry, authority, wishlist, outbid and urgent countdown");
 assert.match(render(Room),/Confirming/);
 app.bidPending=false;
 app.franchiseStatuses={[app.activeFranchise.id]:"skipped"};
@@ -232,9 +253,15 @@ app.auctionStatus="Live";
 console.log("PASS closed auction and insufficient purse controls");
 app.activeFranchise=undefined;
 app.role="spectator";
-assert.doesNotMatch(render(Room),/Change the queue|Finish auction|Build queue/);
+assert.match(render(Room),/Follow a team/);
+assert.doesNotMatch(render(Room),/Change the queue|Finish auction|Build queue|Request pause/);
 app.players=[{...first,status:"sold",soldPrice:5e6,soldToFranchiseId:room.franchises[6].id}];
 const table = render(Standings);
+assert.doesNotMatch(table,/Download PDF/);
+app.auctionStatus="Completed";
+assert.match(render(Standings),/Download PDF/);
+assert.match(render(Standings),/Download Excel/);
+app.auctionStatus="Live";
 assert.ok(table.indexOf("Hyderabad Kingsmen") < table.indexOf("Islamabad United"));
 console.log("PASS opening order, stale queue entries, bidding, spectator controls and squad rankings");
 
@@ -254,10 +281,16 @@ for (const [i, previous] of room.franchises.entries()) {
   assert.ok(card.includes("--trim:"+previous.secondaryColor));
   assert.ok(card.includes(previous.logo));
   assert.match(card,/Use RTM/);
+  app.role="admin";
+  assert.equal(render(RtmModal),"");
+  app.role="team_owner";
   app.activeFranchise = leader;
-  assert.doesNotMatch(render(RtmModal), /Use RTM/);
+  assert.equal(render(RtmModal),"");
   app.rtmState.stage = "awaiting_raise";
   assert.match(render(RtmModal), /Raise bid/);
+  app.rtmState.expiresAt=Date.now()-1;
+  assert.equal(render(RtmModal),"");
+  app.rtmState.expiresAt=Date.now()+30000;
   app.role = "spectator";
   assert.doesNotMatch(render(RtmModal), /Raise bid|Cancel RTM/);
   app.announcementOverlay = { id: "sale", type: "sold", franchise: previous, player: first, amount: 6000000 };
@@ -288,14 +321,23 @@ console.log("PASS 8 previous-team RTM themes, owner-only decisions, audio-only s
     button.props.onClick();
   });
   assert.equal(cards().length,4);
-  for(const label of ["Available","Sold","Unsold","Live","Wishlist"]){
+  for(const label of ["Available","Sold","Unsold","Live"]){
     press(label);
     assert.equal(cards().length,1);
     if(label==="Sold") assert.match(JSON.stringify(tree.toJSON()),/PKR 7.35 Cr/);
-    if(label==="Available" || label==="Wishlist") assert.equal(cards()[0].findByType("strong").children[0], second.name);
+    if(label==="Available") assert.equal(cards()[0].findByType("strong").children[0], second.name);
     press("Clear all");
     assert.equal(cards().length,4);
   }
+  press("Wishlist");
+  assert.equal(tree.root.findByProps({role:"tab","aria-selected":true}).children.includes("Wishlist"),true);
+  assert.equal(cards().length,1);
+  assert.equal(cards()[0].findByType("strong").children[0],second.name);
+  press("Available");
+  press("Clear all");
+  assert.equal(cards().length,1);
+  press("All players");
+  assert.equal(cards().length,4);
   renderer.act(()=>tree.unmount());
   model.useDesk = originalDesk;
   console.log("PASS live lot, sold prices, availability, wishlist and reset filters");
@@ -324,7 +366,18 @@ console.log("PASS 8 previous-team RTM themes, owner-only decisions, audio-only s
   assert.ok(validateDefaults({...baseline,players:[FULL_CATALOGUE[0]]}));
   assert.ok(validateDefaults({...baseline,seconds:0}));
   assert.ok(validateDefaults({...baseline,minimum:24,maximum:20}));
-  assert.equal(platformCatalogue({...baseline,hidden:[catalogue[0].id]}).length,catalogue.length-1);
+  const {catalogueGroups}=require("../src/lib/platform");
+  const {visible,hidden}=catalogueGroups(baseline);
+  assert.equal(visible.length+hidden.length,catalogue.length);
+  assert.ok(visible.every(p=>p.photoUrl));
+  assert.ok(hidden.every(p=>!p.photoUrl));
+  assert.equal(platformCatalogue({...baseline,hidden:[visible[0].id]}).length,visible.length-1);
+  for(const p of [hidden.find(p=>p.id.startsWith("psl12-")),hidden.find(p=>p.id.startsWith("psl-list-"))]){
+    const restored={...baseline,players:[{...p,photoUrl:"data:image/webp;base64,AAAA"}]};
+    assert.equal(validateDefaults(restored),"");
+    assert.equal(platformCatalogue(restored).length,visible.length+1);
+    assert.equal(platformCatalogue({...restored,hidden:[p.id]}).length,visible.length);
+  }
   assert.equal(ruleDefaults({...baseline,seconds:20}).timerResetSeconds,20);
   const {hasCompleteSquad}=require("../src/app/admin/model");
   const trial=newDraft({},"XI visibility","");
@@ -390,4 +443,41 @@ async function testOverview(){
     console.log("PASS Super Admin metrics, review content and pagination");
   }finally{tree?.unmount();db.getSupabase=original}
 }
-testOverview().catch(e=>{console.error(e);process.exitCode=1});
+async function testControls(){
+  const renderer=require("react-test-renderer");
+  const {TabRefresh}=require("../src/components/TabRefresh");
+  const {PauseRequests}=require("../src/components/PauseRequests");
+  let tree,calls=0;
+  const click=async(name)=>renderer.act(async()=>{
+    const button=tree.root.findAllByType("button").find(b=>b.children.includes(name)||b.findAllByType("span").some(s=>s.children.includes(name)));
+    assert.ok(button&&!button.props.disabled,name);
+    await button.props.onClick();
+  });
+  try{
+    const reload=async()=>{if(++calls===1)throw Error("Connection lost")};
+    await renderer.act(async()=>{tree=renderer.create(React.createElement(TabRefresh,{label:"Players",reload}))});
+    await click("Refresh");
+    assert.match(JSON.stringify(tree.toJSON()),/Connection lost/);
+    await click("Retry");
+    assert.match(JSON.stringify(tree.toJSON()),/Players refreshed/);
+    await renderer.act(async()=>tree.update(React.createElement(TabRefresh,{label:"Rules",reload})));
+    assert.doesNotMatch(JSON.stringify(tree.toJSON()),/Players refreshed/);
+    const team=room.franchises[0],messages=[];
+    let paused=0;
+    app={...room,auctionStatus:"Live",role:"team_owner",activeFranchise:team,messages,
+      sendMessage:async(channel,text)=>{messages.push({channel,text,timestamp:Date.now(),id:"msg",senderRole:app.role,franchiseId:team.id});return true},
+      pauseAuction:()=>paused++};
+    await renderer.act(async()=>tree.update(React.createElement(PauseRequests)));
+    await click("Request pause");
+    assert.equal(messages.length,1);
+    assert.equal(paused,0);
+    app={...app,messages:[...messages],role:"admin",activeFranchise:undefined};
+    await renderer.act(async()=>tree.update(React.createElement(PauseRequests)));
+    await click("Pause auction");
+    assert.equal(paused,1);
+    await click("Decline");
+    assert.equal(messages[1].text,declineText(room.settings.id,"msg"));
+    console.log("PASS scoped refresh, error recovery, owner request and host controls");
+  }finally{renderer.act(()=>tree?.unmount())}
+}
+testOverview().then(testControls).catch(e=>{console.error(e);process.exitCode=1});

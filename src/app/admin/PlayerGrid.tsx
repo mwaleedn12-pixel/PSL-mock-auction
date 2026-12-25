@@ -1,6 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Download, Search, SlidersHorizontal, X } from "lucide-react";
-import type { Player } from "@/types/auction";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { Download, Search, SlidersHorizontal, Star, Users, X } from "lucide-react";
+import type { Player, WatchlistItem } from "@/types/auction";
+import { TabRefresh } from "@/components/TabRefresh";
 import { isIPL,currency } from "@/data/ipl";
 import { useDesk, leagueMoney, roles, roleList, signed } from "./model";
 import { Photo } from "./ui";
@@ -13,24 +14,61 @@ export async function exportRows(rows: object[], sheet: string) {
   x.utils.book_append_sheet(wb, x.utils.json_to_sheet(rows), sheet);
   x.writeFile(wb, "Hammerdown - " + sheet + ".xlsx");
 }
-export function PlayerGrid({
-  players,
-  mine,
-  history = false,
-  action,
-  watched,
-  liveId,
-}: {
+type GridProps = {
   players: Player[];
   mine?: string;
   history?: boolean;
   action?: (p: Player) => ReactNode;
   watched?: Set<string>;
+  plans?: Map<string,WatchlistItem>;
   liveId?: string;
-}) {
+};
+
+export function PlayerGrid(props:GridProps) {
+  const {players,watched}=props;
+  const {reload}=useDesk();
+  const [view,select]=useState("All players");
+  const id=useId();
+  const wishlist=useMemo(()=>watched ? players.filter(p=>watched.has(p.id)) : [],[players,watched]);
+  if(!watched)return <FilteredGrid {...props}/>;
+  const tabs=[{name:"All players",list:players,Icon:Users},{name:"Wishlist",list:wishlist,Icon:Star}];
+  const index=Math.max(0,tabs.findIndex(t=>t.name===view));
+  const {name:label,list}=tabs[index];
+  const saved=label==="Wishlist";
+  return <>
+    <div className="ad-wrap hd-player-views">
+      <div className="ad-switch" role="tablist" aria-label="Players">
+        {tabs.map(({name,list,Icon},i)=>{
+          const selected=index===i;
+          return <button key={name} role="tab" type="button" id={id+i} aria-selected={selected}
+            aria-controls={id+"-panel"} tabIndex={selected?0:-1}
+            onClick={()=>select(name)}
+            onKeyDown={event=>{
+              if(!["ArrowRight","ArrowLeft","Home","End"].includes(event.key))return;
+              event.preventDefault();
+              const next=event.key==="Home"?0:event.key==="End"?tabs.length-1:
+                (index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
+              select(tabs[next].name);
+              document.getElementById(id+next)?.focus();
+            }}>
+            <Icon/>{name} <b>{list.length}</b>
+          </button>
+        })}
+      </div>
+      {reload && watched && <TabRefresh label={label} reload={reload}/>}
+    </div>
+    <section id={id+"-panel"} role="tabpanel" aria-labelledby={id+index} className="hd-player-view">
+      {saved && !wishlist.length
+        ? <div className="ad-empty"><Star/>Your wishlist is empty. Star a player in All players to save them here.
+            <button className="ad-btn" onClick={()=>select("All players")}>Browse players</button></div>
+        : <FilteredGrid key={label} {...props} players={list} plans={saved?props.plans:undefined}/>}
+    </section>
+  </>;
+}
+
+function FilteredGrid({players,mine,history=false,action,liveId,plans}:GridProps) {
   const {room:{settings, franchises}}=useDesk();
   const [expanded, expand] = useState(false);
-  const [onlySaved, showSaved] = useState(false);
   const money=leagueMoney(settings);
   const local=isIPL(settings)?"Indian":"Pakistani";
   const [limit, more] = useState(36);
@@ -45,7 +83,6 @@ export function PlayerGrid({
     select(["", "", ""]);
     toggle(false);
     setStatus("");
-    showSaved(false);
     more(36);
   };
   const { tiers, counts, rows } = useMemo(() => {
@@ -83,7 +120,7 @@ export function PlayerGrid({
   const needle = query.trim().toLowerCase();
   const visible = useMemo(() => {
     const filtered = rows.filter(({p, text, labels}) =>
-      text.includes(needle) && (!onlySaved || watched?.has(p.id)) &&
+      text.includes(needle) &&
       (history || (filters.every((key,i) => !key || key === labels[i]) &&
         (!uncapped || p.isUncapped) && (!status || labels.includes(status))))
     ).map(row => row.p);
@@ -93,7 +130,7 @@ export function PlayerGrid({
         : sort === "Price (low first)" ? a.basePrice - b.basePrice : 0;
       return delta || a.name.localeCompare(b.name);
     });
-  }, [rows, needle, onlySaved, watched, history, filters, uncapped, status, sort]);
+  }, [rows, needle, history, filters, uncapped, status, sort]);
   return (
     <>
       <div className="ad-wrap hd-player-search">
@@ -148,11 +185,8 @@ export function PlayerGrid({
         {!history && <button className="ad-btn hd-filter-trigger" aria-expanded={expanded} onClick={() => expand(!expanded)}>
           <SlidersHorizontal/> Filters {active || ""}
         </button>}
-        {watched && <button className="ad-btn" aria-pressed={onlySaved} onClick={() => showSaved(!onlySaved)}>
-          ★ Wishlist ({players.filter(p => watched.has(p.id)).length})
-        </button>}
         <span role="status">{visible.length} of {players.length} players</span>
-        {!!(active || query || onlySaved) && <button className="ad-btn" onClick={reset}><X/> Clear all</button>}
+        {!!(active || query) && <button className="ad-btn" onClick={reset}><X/> Clear all</button>}
       </div>
       {!history && (
         <div className="hd-catalogue-filters" data-expanded={expanded}>
@@ -215,9 +249,11 @@ export function PlayerGrid({
           </div>
         </div>
       )}
-      {!visible.length && <p className="ad-empty">{onlySaved && !watched?.size ? "Select the star on a player to add them to your wishlist." : "No players match these filters."}</p>}
+      {!visible.length && <p className="ad-empty">No players match these filters.</p>}
       <div className="hd-catalogue-grid">
-        {visible.slice(0,limit).map((p) => (
+        {visible.slice(0,limit).map((p) => {
+          const plan=plans?.get(p.id);
+          return (
           <article key={p.id} className="hd-sweep hd-player-card" style={playerColors(p)}>
             <Photo p={p} />
             <div>
@@ -239,6 +275,10 @@ export function PlayerGrid({
               <small>
                 {[p.battingStyle, p.bowlingStyle].filter(Boolean).join(" · ")}
               </small>
+              {plan && <small className="hd-saved-price">
+                {plan.priority} priority
+                {plan.maxIntendedBid ? " · Target "+money(plan.maxIntendedBid) : ""}
+              </small>}
             </div>
             <aside>
               <small>{history ? "Last price" : p.status === "sold" ? "Sold" : "Base"}</small>
@@ -246,7 +286,7 @@ export function PlayerGrid({
             </aside>
             {action?.(p)}
           </article>
-        ))}
+        )})}
       </div>
       {visible.length>limit && <button className="ad-btn" onClick={()=>more(n=>n+36)}>Show more players · {visible.length-limit} remaining</button>}
     </>

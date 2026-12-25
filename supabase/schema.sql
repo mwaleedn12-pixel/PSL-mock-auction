@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.psl_auction_events (
 
 -- 4. Automatically update updated_at timestamp trigger
 CREATE OR REPLACE FUNCTION public.handle_updated_at()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER SET search_path = pg_catalog AS $$
 BEGIN
     NEW.updated_at = NOW();
     RETURN NEW;

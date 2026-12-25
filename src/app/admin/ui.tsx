@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PlayerPortrait } from "@/components/PlayerPortrait";
+import { TabRefresh } from "@/components/TabRefresh";
 import { CountryFlag } from "@/components/PlayerIdentity";
 import { currency } from "@/data/ipl";
 import { leagueMoney } from "./model";
@@ -20,10 +21,15 @@ export function Badge({children}:{children:ReactNode}) {
   return <span className="ad-badge">{children}</span>;
 }
 export function PanelTitle({title,count,children}:{title:string;count?:number|string;children?:ReactNode}) {
-  return <div className="ad-line ad-title"><h2>{title}{count!==undefined && <Badge>{count}</Badge>}</h2>{children}</div>;
+  const reload=useDesk()?.reload;
+  return <div className="ad-line ad-title"><h2>{title}{count!==undefined && <Badge>{count}</Badge>}</h2>
+    {reload && <TabRefresh label={title} reload={reload}/>}
+    {children}
+  </div>;
 }
-export function ModalBox({title,children,wide=false}:{title:string;children:ReactNode;wide?:boolean}) {
-  const {close,feedback} = useDesk();
+export function ModalBox({title,children,wide=false,onClose}:{title:string;children:ReactNode;wide?:boolean;onClose?:()=>void}) {
+  const desk = useDesk();
+  const close=onClose??desk.close,feedback=onClose?"":desk.feedback;
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=ref.current!;

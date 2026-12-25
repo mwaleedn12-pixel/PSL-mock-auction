@@ -1,11 +1,31 @@
 // Browser Web Audio API synthesizer for auction sound effects
 
+// Leave time for the bidder's name on the shortest lots.
+export function closingCall(seconds:number,duration:number){
+  if(seconds<=0 || seconds>=duration)return "";
+  if(seconds<= (duration<=5?1:2))return "Going twice";
+  return seconds<=Math.min(5,duration-2)?"Going once":"";
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled: boolean = true;
   private voiceEnabled: boolean = true;
   private speechQueue: string[] = [];
+  private anthemUntil = 0;
+
+  public silenceForAnthem(expiresAt: number) {
+    this.anthemUntil = expiresAt;
+    this.cancelSpeech();
+  }
+
+  private canSpeak() {
+    return this.voiceEnabled && Date.now() >= this.anthemUntil &&
+      (typeof document === "undefined" || !document.hidden);
+  }
   private isSpeaking = false;
+  private calling = false;
+  private lastCall = "";
   private rotations = new Map<string, number[]>();
 
   private listeners = new Set<() => void>();
@@ -27,7 +47,7 @@ class SoundEngine {
 
   private initCtx() {
     if (typeof window === "undefined") return;
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state==="closed") {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
@@ -36,7 +56,7 @@ class SoundEngine {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (this.ctx && this.ctx.state !== "running") {
       void this.ctx.resume().catch(() => {});
     }
   }
@@ -57,6 +77,7 @@ class SoundEngine {
   }
 
   public cancelSpeech() {
+      this.calling=false;
       this.speechId++;
       this.speechQueue = [];
       this.isSpeaking = false;
@@ -66,6 +87,19 @@ class SoundEngine {
 
   public isVoiceEnabled(): boolean {
     return this.voiceEnabled;
+  }
+
+  public callBid(bidId:string,remaining:number,duration:number) {
+    const call=closingCall(remaining,duration);
+    const key=bidId+":"+call;
+    if(!call || key===this.lastCall)return;
+    this.lastCall=key;
+    this.speakAnnouncement(call+".",true);
+    this.calling=this.isSpeaking;
+  }
+
+  public stopCall(){
+    if(this.calling)this.cancelSpeech();
   }
 
   // Crisp electronic chime on new valid bid
@@ -298,10 +332,11 @@ class SoundEngine {
   // Voice announcement using Web Speech API
   private speechId = 0;
   public speakAnnouncement(text: string, replace = false) {
-    if (!this.voiceEnabled) return;
+    if (!this.canSpeak()) return;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         if (replace) {
+          this.calling=false;
           this.speechId++;
           this.speechQueue = [];
           this.isSpeaking = false;
@@ -315,7 +350,7 @@ class SoundEngine {
 
   private playNextAnnouncement() {
     if (
-      !this.voiceEnabled ||
+      !this.canSpeak() ||
       this.isSpeaking ||
       this.speechQueue.length === 0 ||
       typeof window === "undefined"
@@ -332,6 +367,7 @@ class SoundEngine {
       utterance.volume = 0.9;
       utterance.onend = utterance.onerror = () => {
         if (id !== this.speechId) return;
+        this.calling=false;
         this.isSpeaking = false;
         this.playNextAnnouncement();
       };

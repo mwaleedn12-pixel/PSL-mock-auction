@@ -186,4 +186,5 @@ begin
 end $$;
 create or replace trigger psl_check_roster_write before insert or update of state on public.psl_auction_rooms
 for each row execute function public.psl_check_roster_write();
+REVOKE EXECUTE ON FUNCTION public.psl_check_roster_write() FROM PUBLIC, anon, authenticated;
 commit;

@@ -1,7 +1,8 @@
 import {useMemo, useState} from "react";
+import { TabRefresh } from "@/components/TabRefresh";
 import {Camera, Check, Crown, KeyRound, Plus, RotateCcw, Save, Search} from "lucide-react";
 import {getSupabase} from "@/lib/supabase";
-import {baseline, fields, options, platformCatalogue, validateDefaults, type Defaults} from "@/lib/platform";
+import {baseline, fields, options, catalogueGroups, validateDefaults, type Defaults} from "@/lib/platform";
 import {catalogue} from "@/data/expandedPlayers";
 import {DeskContext, newDraft, useDesk, type Popup, money} from "./model";
 import {Overview} from "./Overview";
@@ -23,7 +24,7 @@ export async function platformRequest(config?:Defaults):Promise<PlatformData>{
 
 const original=new Set(catalogue.map(p=>p.id));
 const editable=(p:{id:string})=>!original.has(p.id)||p.id.startsWith("psl-list-");
-const missing=(p:{id:string;photoUrl:string})=>editable(p)&&!p.photoUrl;
+const missing=(p:{id:string;photoUrl:string})=>!p.photoUrl;
 export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData)=>void}){
   const desk=useDesk();
   const [view,selectView]=useState("Overview");
@@ -32,11 +33,11 @@ export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData
   const [message,notify]=useState("");
   const [query,search]=useState("");
   const [busy,wait]=useState(false);
-  const [missingOnly,filterMissing]=useState(false);
+  const [hiddenView,viewHidden]=useState(false);
   const [limit,more]=useState(18);
   const seed=useMemo(()=>newDraft(desk.room.settings,"PSL catalogue",""),[desk.room.settings]);
-  const all=useMemo(()=>platformCatalogue({...draft,hidden:[]}),[draft.players]);
-  const filtered=all.filter(p=>(!missingOnly||missing(p))&&(p.name+" "+p.nationality).toLowerCase().includes(query.trim().toLowerCase()));
+  const {all,visible,hidden:held}=useMemo(()=>catalogueGroups(draft),[draft.players,draft.hidden]);
+  const filtered=(hiddenView?held:visible).filter(p=>(p.name+" "+p.nationality).toLowerCase().includes(query.trim().toLowerCase()));
   const dirty=draft!==data.config;
   function change(partial:Partial<Defaults>){notify("");set(prev=>({...prev,...partial}))}
   async function publish(){
@@ -49,6 +50,14 @@ export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData
     } catch(e){notify(e instanceof Error?e.message:"Could not save. Try again.")}
     finally{wait(false)}
   }
+  const refresh=<TabRefresh label={view} disabled={busy} reload={async()=>{
+    if(dirty)throw Error("Save or discard your edits before refreshing.");
+    wait(true);
+    try {
+      const next=await platformRequest();
+      update(next);set(next.config);notify("");
+    }finally{wait(false)}
+  }}/>;
   return <section className="hd-platform">
     <div className="hp-banner ad-wrap">
       <span className="hp-icon"><Crown/></span>
@@ -69,7 +78,7 @@ export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData
     </div>}
     <fieldset disabled={busy}>
     {view==="Auction defaults" && <>
-    <PanelTitle title="Auction defaults"><button className="ad-btn" onClick={()=>change({...baseline,players:draft.players,hidden:draft.hidden})}><RotateCcw/>Reset rules</button></PanelTitle>
+    <PanelTitle title="Auction defaults">{refresh}<button className="ad-btn" onClick={()=>change({...baseline,players:draft.players,hidden:draft.hidden})}><RotateCcw/>Reset rules</button></PanelTitle>
     <div className="hp-fields">
       {(Object.keys(fields) as (keyof typeof fields)[]).map(k=>{
         const [label,min,max]=fields[k];
@@ -86,21 +95,26 @@ export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData
     <p className="ad-sub">Saved rules apply to new PSL auctions. Existing rooms keep their own settings.</p>
     </>}
     {view==="Player catalogue" && <>
-    <PanelTitle title="Player catalogue" count={all.length-draft.hidden.length}>
+    <PanelTitle title="Player catalogue" count={visible.length}>
+      {refresh}
       <div className="ad-line"><Search/><input type="search" placeholder="Name or country" aria-label="Find a player" value={query} onChange={e=>{search(e.target.value);more(18)}}/></div>
-      <button className="ad-btn" aria-pressed={missingOnly} onClick={()=>filterMissing(!missingOnly)}>{missingOnly?"Show everyone":"Missing photos · "+all.filter(missing).length}</button>
       <button className="ad-btn" onClick={()=>show({kind:"photos"})}><Camera/>Fill missing photos</button>
       <button className="ad-btn ad-go" onClick={()=>show({kind:"player"})}><Plus/>Add player</button>
     </PanelTitle>
-    <p className="ad-sub">Original profiles are protected. Hide a player to exclude them from new auction catalogues.</p>
+    <div className="ad-switch" role="group" aria-label="Catalogue visibility">
+      {["Available","Hidden players"].map((name,i)=><button key={name} aria-pressed={hiddenView===!!i}
+        onClick={()=>{viewHidden(!!i);search("");more(18)}}>{name} <Badge>{i?held.length:visible.length}</Badge></button>)}
+    </div>
+    <p className="ad-sub">{hiddenView?"Missing portraits are held back until a photo is added. Manually hidden players must also be restored.":"Changes apply to new catalogues. Existing auctions keep their squads."}</p>
     <div className="hp-players">
       {filtered.slice(0,limit).map(p=>{
         const hidden=draft.hidden.includes(p.id);
-        return <article key={p.id} className="ad-line hd-player-card hd-sweep" style={playerColors(p)} data-hidden={hidden}>
+        return <article key={p.id} className="ad-line hd-player-card hd-sweep" style={playerColors(p)} data-hidden={hiddenView}>
           <Photo p={p}/><div className="ad-grow"><strong>{p.name}</strong><small>{p.nationality} · {money(p.basePrice)}</small>
-            <small>{p.primaryRole}{p.isUncapped && !p.isOverseas && <span className="hp-uncapped">✦ Uncapped</span>}</small>{missingOnly && <small>{p.id}</small>}</div>
+            <small>{p.primaryRole}{p.isUncapped && !p.isOverseas && <span className="hp-uncapped">✦ Uncapped</span>}</small>
+            {hiddenView && <small>{hidden?"Hidden by admin":"Awaiting photo"} · {p.id}</small>}</div>
           {editable(p) && <button className="ad-btn" onClick={()=>show({kind:"player",player:p})}>Edit</button>}
-          {original.has(p.id) && <button className="ad-btn" onClick={()=>change({hidden:hidden?draft.hidden.filter(id=>id!==p.id):[...draft.hidden,p.id]})}>{hidden?"Restore":"Hide"}</button>}
+          {original.has(p.id) && (!hiddenView||hidden) && <button className="ad-btn" onClick={()=>change({hidden:hidden?draft.hidden.filter(id=>id!==p.id):[...draft.hidden,p.id]})}>{hidden?"Restore":"Hide"}</button>}
         </article>
       })}
     </div>
@@ -113,8 +127,8 @@ export function Platform({data,update}:{data:PlatformData;update:(v:PlatformData
         if(!players)return;
         const id=popup.player?.id;
         const previous=new Map(all.map(p=>[p.id,p]));
-        const added=players.filter(p=>editable(p) && (!original.has(p.id) || p.id===id ||
-          p.photoUrl!==previous.get(p.id)?.photoUrl || draft.players.some(c=>c.id===p.id)));
+        const added=players.filter(p=>!original.has(p.id) || p.id===id ||
+          p.photoUrl!==previous.get(p.id)?.photoUrl || draft.players.some(c=>c.id===p.id));
         const hidden=id && original.has(id) && !players.some(p=>p.id===id)?Array.from(new Set([...draft.hidden,id])):draft.hidden;
         change({players:added,hidden});
         if(!keep)show(null);

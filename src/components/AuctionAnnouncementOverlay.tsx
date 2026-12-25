@@ -38,8 +38,9 @@ export function AuctionAnnouncementOverlay() {
   const clip = enabled && lot?.type === "sold" && hasClip(team?.id) ? team?.id : undefined;
   useEffect(() => {
     if (!clip || !lot?.expiresAt || lot.expiresAt <= Date.now()) return;
-    return playHook(soundEngine.audioContext(), clip, lot.expiresAt, soundEngine.isVoiceEnabled(),
-      lot.anthemClip, lot.startedAt);
+    soundEngine.silenceForAnthem(lot.expiresAt);
+    soundEngine.unlock();
+    return playHook(soundEngine.audioContext(), clip, lot.expiresAt, false, lot.anthemClip, lot.startedAt);
   }, [clip, lot?.id, lot?.expiresAt, lot?.anthemClip, lot?.startedAt]);
   if (
     !lot ||

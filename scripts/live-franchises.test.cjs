@@ -164,6 +164,31 @@ async function main() {
       "isolated accounts, 10 bids",
       live ? "with live Supabase Realtime delivery to 8 clients" : "offline",
     );
+    if(process.argv.includes("--stress")){
+      assert.ok(!live,"Stress fixtures must stay local");
+      const started=Date.now();
+      for(let round=0;round<50;round++){
+        await db.query("update psl_auction_rooms set state=$1 where room_id='psl12-main'",
+          [JSON.stringify({...state,timerExpiresAt:Date.now()+30000})]);
+        let snapshot=await read();
+        for(let step=0;step<10;step++){
+          const winner=(step+round)%clubs.length;
+          await login(winner);
+          const candidate=make(snapshot,winner);
+          await save(candidate);
+          if(step===0 || step===5){
+            const challenger=(winner+1)%clubs.length;
+            await login(challenger);
+            await assert.rejects(save(make(snapshot,challenger)),/history|cannot be changed/);
+          }
+          snapshot=await read();
+          assert.equal(snapshot.currentBids.length,step+1);
+          assert.equal(snapshot.currentBids.at(-1).franchiseId,clubs[winner].id);
+          assert.equal(snapshot.timer,30);
+        }
+      }
+      console.log("PASS 500 local accepted bids, 100 stale bids rejected in",Date.now()-started,"ms");
+    }
     const rtm = {
       stage: "prompt_rtm",
       active: true,

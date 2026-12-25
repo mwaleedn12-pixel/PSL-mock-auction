@@ -154,14 +154,16 @@ export function RoomSettings({ close }: { close: () => void }) {
   const clipCount = franchises.filter(f => hasClip(f.id)).length;
   const trackCount = franchises.reduce((total, f) => total + clipCountFor(f.id), 0);
   const [auto, setAuto] = useState(settings.autoCloseBidding !== false);
+  const [advance, setAdvance] = useState(settings.autoOpenNext !== false);
   const [allOut, setAllOut] = useState(!!settings.autoSellOnAllOut);
   const [music, setMusic] = useState(settings.playTeamAnthem !== false);
   const [delay, setDelay] = useState(settings.openingDelaySeconds ?? 5);
-  const [seconds, change] = useState(settings.defaultTimerSeconds);
-  const toggle = (enabled: boolean, set: (value: boolean) => void) => (
+  const [seconds, change] = useState(settings.defaultTimerSeconds || 30);
+  const toggle = (label:string,enabled: boolean, set: (value: boolean) => void) => (
     <button
       className="ad-btn"
       role="switch"
+      aria-label={label}
       aria-checked={enabled}
       onClick={() => set(!enabled)}
     >
@@ -179,7 +181,7 @@ export function RoomSettings({ close }: { close: () => void }) {
             unsold.
           </small>
         </div>
-        {toggle(auto, setAuto)}
+        {toggle("Automatic sold / unsold",auto, setAuto)}
       </section>
       {auto && (
         <label className="ad-line">
@@ -201,6 +203,14 @@ export function RoomSettings({ close }: { close: () => void }) {
           onChange={(e) => change(+e.target.value)}
         />
       </label>
+      <section className="ad-inset ad-wrap hd-auto">
+        <Gavel />
+        <div className="ad-grow">
+          <strong>Auto-open next player</strong>
+          <small>{advance?"Continue the selected group after each result.":"Hold the remaining queue until you open the next player."}</small>
+        </div>
+        {toggle("Auto-open next player",advance, setAdvance)}
+      </section>
       <section className="ad-inset ad-wrap">
         <div className="ad-grow">
           <strong>Interval between players</strong>
@@ -224,7 +234,7 @@ export function RoomSettings({ close }: { close: () => void }) {
           <strong>Team anthem</strong>
           <small>{clipCount ? `${trackCount} clips across ${clipCount} of ${franchises.length} teams. Each sale plays 5.5 s of the winning team's music and keeps the card visible for at least 6 s.` : "No team clips installed. Sales will use the usual auction sounds."}</small>
         </div>
-        {toggle(music, setMusic)}
+        {toggle("Team anthem",music, setMusic)}
       </section>
       <div className="ad-actions">
         <button className="ad-btn" onClick={close}>
@@ -237,6 +247,7 @@ export function RoomSettings({ close }: { close: () => void }) {
             updateSettings({
               defaultTimerSeconds: seconds,
               openingDelaySeconds: delay,
+              autoOpenNext: advance,
               autoCloseBidding: auto,
               autoSellOnAllOut: allOut,
               playTeamAnthem: music,

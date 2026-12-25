@@ -17,38 +17,39 @@ export function RtmModal() {
     role,
     auctionStatus,
     respondRtm,
-    cancelRtm,
   } = useAuction();
   const ref = useRef<HTMLDialogElement>(null);
   const [now, tick] = useState(Date.now);
   const [error, report] = useState("");
   const [sending, send] = useState(false);
   const [price, edit] = useState("");
+  const raising = r?.stage === "awaiting_raise";
+  const acting = raising ? r?.highestBidderFranchiseId : r?.originalFranchiseId;
+  const eligible = !!r?.active && !!acting && role === "team_owner" &&
+    activeFranchise?.id === acting && !r.answer && auctionStatus === "Live";
+  const seconds = Math.max(0, Math.ceil(((r?.expiresAt ?? 0) - now) / 1000));
+  const visible = eligible && seconds > 0;
   useEffect(() => {
     const dialog = ref.current;
-    if (!r?.active || !dialog) return;
+    if (!visible || !dialog) return;
     dialog.showModal();
     return () => dialog.close();
-  }, [r?.active]);
+  }, [visible]);
   useEffect(() => {
-    if (!r?.active) return;
+    if (!eligible) return;
     report("");
     edit("");
     tick(Date.now());
-    const interval = setInterval(() => tick(Date.now()), 250);
+    const interval = setInterval(() => {
+      tick(Date.now());
+      if (Date.now() >= (r?.expiresAt ?? 0)) clearInterval(interval);
+    }, 250);
     return () => clearInterval(interval);
-  }, [r?.active, r?.expiresAt]);
-  if (!r?.active) return null;
+  }, [eligible, r?.expiresAt, r?.stage]);
+  if (!r || !visible) return null;
   const old = franchises.find((f) => f.id === r.originalFranchiseId);
   const player = players.find((p) => p.id === r.playerId);
-  const raising = r.stage === "awaiting_raise",
-    initial = r.stage === "prompt_rtm";
-  const acting = raising ? r.highestBidderFranchiseId : r.originalFranchiseId;
-  const team = raising ? r.highestBidderFranchiseName : r.originalFranchiseName;
-  const eligible =
-    role === "admin" ||
-    (role === "team_owner" && activeFranchise?.id === acting);
-  const seconds = Math.max(0, Math.ceil(((r.expiresAt ?? 0) - now) / 1000));
+  const initial = r.stage === "prompt_rtm";
   const min =
     r.initialBidAmount +
     getNextMinimumIncrement(r.initialBidAmount, settings.basePrices);
@@ -57,7 +58,7 @@ export function RtmModal() {
     (settings.currency || "PKR") +
     " " +
     (n >= 1e7 ? n / 1e7 + " Cr" : n / 1e5 + " L");
-  const busy = !!r.answer || sending || !seconds || auctionStatus !== "Live";
+  const busy = sending;
   async function choose(choice: RtmChoice) {
     if (busy) return;
     send(true);
@@ -131,14 +132,8 @@ export function RtmModal() {
               ? "Use a right-to-match card?"
               : "Match the final price?"}
         </strong>
-        <p>
-          {r.answer
-            ? "Decision sent · Waiting for the auctioneer"
-            : auctionStatus !== "Live"
-              ? "Auction paused"
-              : team + " to decide"}
-        </p>
-        {eligible && raising && (
+        <p>{raising ? r.highestBidderFranchiseName : r.originalFranchiseName} to decide</p>
+        {raising && (
           <label>
             Final bid in lakh · minimum {money(min)}
             <input
@@ -152,7 +147,6 @@ export function RtmModal() {
           </label>
         )}
         {error && <p role="alert">{error}</p>}
-        {eligible && (
           <footer>
             <button
               disabled={busy}
@@ -176,12 +170,6 @@ export function RtmModal() {
               <ArrowUpRight />
             </button>
           </footer>
-        )}
-        {role === "admin" && (
-          <button className="rtm-cancel" disabled={busy} onClick={cancelRtm}>
-            Cancel RTM · Sell at {money(r.initialBidAmount)}
-          </button>
-        )}
       </section>
     </dialog>
   );

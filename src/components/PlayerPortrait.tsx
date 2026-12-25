@@ -6,7 +6,7 @@ import additions from "@/data/pslAdditions.json";
 // Older rooms can contain a player from before their portrait was added.
 const portraits = new Map(additions.filter(p => p.photoUrl).map(p => [p.id, p]));
 
-function portraitUrl(player: Player) {
+export function portraitUrl(player: Player) {
   if (player.photoUrl) return player.photoUrl;
   const entry = portraits.get(player.id);
   return entry && entry.name === player.name && entry.nationality === player.nationality

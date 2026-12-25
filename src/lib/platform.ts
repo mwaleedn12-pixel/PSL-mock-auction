@@ -33,9 +33,30 @@ export function ruleDefaults(v:Defaults):Partial<AuctionSettings> {
   };
 }
 
+const awaitingPortrait=new Set(catalogue.filter(p=>!p.photoUrl).map(p=>p.id));
+
+// Older snapshots keep their original positions for bids and sales. Filter
+// the browsing and opening lists, never the underlying indexed room state.
+export function visibleInAuction(p:Player, liveId?:string) {
+  return p.id===liveId || !!p.soldToFranchiseId || !["upcoming","unsold"].includes(p.status) ||
+    !!p.photoUrl || !awaitingPortrait.has(p.id);
+}
+
+// Apply manual visibility after resolving overrides. A new photo automatically
+// releases a missing profile, but never overrides an explicit admin hide.
+export function catalogueGroups(v:Defaults) {
+  const excluded=new Set(v.hidden);
+  const overrides=new Set(v.players.map(p=>p.id));
+  const all=[...catalogue.filter(p=>!overrides.has(p.id)),...v.players].sort((a,b)=>a.name.localeCompare(b.name));
+  const visible:Player[]=[], hidden:Player[]=[];
+  for(const player of all){
+    const held=excluded.has(player.id) || (awaitingPortrait.has(player.id) && !player.photoUrl);
+    (held?hidden:visible).push(player);
+  }
+  return {all,visible,hidden};
+}
 export function platformCatalogue(v:Defaults) {
-  const exclude=new Set([...v.hidden,...v.players.map(p=>p.id)]);
-  return [...catalogue.filter(p=>!exclude.has(p.id)),...v.players].sort((a,b)=>a.name.localeCompare(b.name));
+  return catalogueGroups(v).visible;
 }
 
 export function validateDefaults(v:Defaults) {
@@ -52,8 +73,13 @@ export function validateDefaults(v:Defaults) {
   if(v.hidden.some(id=>!ids.has(id)))return "Unknown catalogue entry.";
   const seen=new Set<string>();
   for(const p of v.players){
-    if(!p || !/^[\da-f-]{36}$|^psl-list-\d{3}$/i.test(p.id) || seen.has(p.id) ||
-      (ids.has(p.id) && !p.id.startsWith("psl-list-")) ||
+    if(!p)return "Invalid player.";
+    const base=ids.get(p.id);
+    if(base && !p.id.startsWith("psl-list-")){
+      if(base.photoUrl || !p.photoUrl || Object.keys({...base,...p}).some(key=>
+        key!=="photoUrl" && base[key as keyof Player]!==p[key as keyof Player]))return "Original profiles are protected.";
+    }
+    if((!base && !/^[\da-f-]{36}$/i.test(p.id)) || seen.has(p.id) ||
       typeof p.name!=="string" || !p.name.trim() || typeof p.nationality!=="string" || !p.nationality.trim() ||
       typeof p.photoUrl!=="string" || (p.photoUrl && p.photoUrl!==ids.get(p.id)?.photoUrl &&
         !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(p.photoUrl)) ||
@@ -62,7 +88,7 @@ export function validateDefaults(v:Defaults) {
       return "Check player details or photo format.";
     seen.add(p.id);
   }
-  const all=platformCatalogue(v);
+  const {all}=catalogueGroups(v);
   if(new Set(all.map(p=>(p.name.trim()+"|"+p.nationality.trim()).toLowerCase())).size!==all.length)
     return "A player with this name and country already exists.";
   return "";

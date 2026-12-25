@@ -18,13 +18,13 @@ const crestColors = Object.entries(palette).map(([id, [color]]) => [id, color]);
 
 type Item = [LucideIcon, string, string];
 const steps: Item[] = [
-  [UserRound, "Sign up free", "Start a PSL or IPL mock auction."],
+  [UserRound, "Sign up free", "Start a PSL mock auction."],
   [FileSpreadsheet, "Set it up", "Players from a catalogue with their photos, or from Excel. Base prices, squad rules and retentions. The setup guide shows every step."],
   [UsersRound, "Invite owners", "One owner per team, invited by private link. They see the players, the rules and their squad before the start."],
   [Gavel, "Go live", "The room on the big screen, owners bidding from their phones, every bid, sale and purse updates for everyone at once."],
 ];
 const features: Item[] = [
-  [Gavel, "Automatic Sold/Unsold", "A countdown after every bid. Going once, going twice, sold."],
+  [Gavel, "Automatic Sold/Unsold", "Each bid resets the clock. The auctioneer can let the timer close the lot."],
   [Zap, "Player openings", "By category, highest price first or at random, with an unsold round at the end."],
   [BookCopy, "Player catalogues", "A whole league’s players with their photos, in one go."],
   [FileKey, "Retentions and direct signings", "Signed before the auction, within each team’s budget."],
@@ -76,7 +76,7 @@ export function HammerdownLandingPage({ franchises, onSignUp, onJoinTeam, onWatc
           <button className="hd-cta" onClick={onSignUp}>Sign up free <ArrowRight size={17} /></button>
           <ul className="hd-promises">
             <li><Check size={15} /> Free to use</li>
-            <li><button onClick={onJoinTeam} title="Join as team owner"><Check size={15} /> PSL and IPL auctions</button></li>
+            <li><button onClick={onJoinTeam} title="Join as team owner"><Check size={15} /> PSL live · IPL coming soon</button></li>
             <li><button onClick={onWatchLive} title="Watch live as spectator"><Check size={15} /> Any phone, live</button></li>
           </ul>
         </div>

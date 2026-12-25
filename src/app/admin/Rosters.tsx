@@ -15,12 +15,10 @@ import {
   Download,
   LockKeyhole,
   Plus,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 import type { Franchise, Player, TradeOffer } from "@/types/auction";
 import { useAuction } from "@/context/AuctionContext";
-import { fetchRemoteAuctionState } from "@/lib/supabase";
 import {
   leagueMoney,
   acquired,
@@ -30,6 +28,7 @@ import {
   limits,
   money,
   roles,
+  roleList,
   roster,
   signed,
   teamName,
@@ -275,8 +274,9 @@ function Squads() {
     room: { settings: s, franchises, players },
   } = useDesk();
   const { activeFranchise } = useAuction();
-  const [id, select] = useState(activeFranchise?.id || franchises[0].id);
+  const [id, select] = useState(activeFranchise?.id || franchises[0]?.id);
   const t = franchises.find((f) => f.id === id) || franchises[0];
+  if(!t)return <p className="ad-empty">Choose teams to view squads.</p>;
   const pool = roster(players, t);
   const fill = Math.max(0, s.minSquadSize - pool.length);
   const l = limits(s);
@@ -340,6 +340,15 @@ function Squads() {
             </div>
           ))}
         </div>
+        <section className="hd-plan" aria-label="Squad balance">
+          {roleList.map(role=>{
+            const count=pool.filter(p=>p.primaryRole===role).length;
+            return <div key={role}><b>{roles[role]} {role}</b><small>{count} of {pool.length} signed</small>
+              <progress aria-label={role} max={pool.length||1} value={count}/></div>;
+          })}
+          <div><b>Average budget</b><small>{fill?money(Math.floor(t.remainingPurse/fill))+" per required spot":"Minimum squad reached"}</small></div>
+          <div><b>Reserve for next bid</b><small>{money(Math.max(0,fill-1)*l.tiers[0].price)} for other spots</small></div>
+        </section>
         {!pool.length ? (
           <div className="ad-empty">
             <span>🏏</span>No players yet.
@@ -372,47 +381,16 @@ function Elevens() {
   const {
     room: { franchises, players, settings },
     active,
-    notice,
   } = useDesk();
-  const [snapshot, setSnapshot] = useState<{
-    source: Franchise[];
-    teams: Franchise[];
-  } | null>(null);
   const {role,auctionStatus}=useAuction();
-  const displayed = (snapshot?.source === franchises ? snapshot.teams : franchises)
+  const displayed = franchises
     .filter(t => role !== "admin" || (active && auctionStatus==="Completed") || roster(players,t).length >= settings.minSquadSize);
-  const [busy, setBusy] = useState(false);
-  const refresh = async () => {
-    if (!active) {
-      notice("Owners pick their XI in the shared room.");
-      return;
-    }
-    setBusy(true);
-    const latest = await fetchRemoteAuctionState();
-    setBusy(false);
-    if (
-      !latest ||
-      (latest.settings as { id: string })?.id !== settings.id ||
-      !Array.isArray(latest.franchises)
-    )
-      return notice("Could not refresh the current room.");
-    setSnapshot({
-      source: franchises,
-      teams: latest.franchises as Franchise[],
-    });
-    notice("Playing XIs refreshed.");
-  };
   return (
     <>
       <PanelTitle
         title="Playing XIs"
         count={displayed.filter((t) => t.playingXI?.length === 11).length}
-      >
-        <button className="ad-btn" onClick={refresh} disabled={busy}>
-          <RefreshCw />
-          Refresh
-        </button>
-      </PanelTitle>
+      />
       <div className="ad-xis">
         {displayed.map((t) => {
           const pool = (t.playingXI || [])
@@ -503,16 +481,16 @@ export function Trades() {
   } = useDesk();
   const { role, activeFranchise: mine, auctionStatus } = useAuction();
   const { run, busy } = useCommand();
-  const [all, setAll] = useState(false);
+  const [view, setView] = useState("My trades");
   const open = settings.allowTradesBeforeAuction !== false;
   const allowed = role === "team_owner" && mine && open && !locked && !busy;
   const personal = tradeOffers.filter(
     (t) => mine && [t.fromFranchiseId, t.toFranchiseId].includes(mine.id),
   );
-  const list = tradeOffers.filter(
-    (t) =>
-      all || !mine || [t.fromFranchiseId, t.toFranchiseId].includes(mine.id),
-  );
+  const incoming=personal.filter(t=>t.status==="pending" && t.toFranchiseId===mine?.id);
+  const outgoing=personal.filter(t=>t.status==="pending" && t.fromFranchiseId===mine?.id);
+  const groups:Record<string,TradeOffer[]>={"My trades":personal,Incoming:incoming,Outgoing:outgoing,"All trades":tradeOffers};
+  const list=mine?groups[view]:tradeOffers;
   return (
     <>
       <PanelTitle title="Trades" count={list.length}>
@@ -544,19 +522,17 @@ export function Trades() {
         )}
       </PanelTitle>
       {mine && (
-        <div className="ad-tabs">
-          <button aria-pressed={!all} onClick={() => setAll(false)}>
-            My trades <b>{personal.length}</b>
-          </button>
-          <button aria-pressed={all} onClick={() => setAll(true)}>
-            All trades <b>{tradeOffers.length}</b>
-          </button>
+        <div className="ad-tabs" role="group" aria-label="Trade inbox">
+          {Object.entries(groups).map(([label,offers])=>
+            <button key={label} aria-pressed={view===label} onClick={()=>setView(label)}>
+              {label} <b>{offers.length}</b>
+            </button>)}
         </div>
       )}
       {!list.length && (
         <div className="ad-empty hd-trade-empty">
           <ArrowRightLeft />
-          <h3>No trades yet.</h3>
+          <h3>{mine && (view==="Incoming" || view==="Outgoing")?"No pending "+view.toLowerCase()+" offers.":"No trades yet."}</h3>
           <p>
             {!open ||
             (locked &&
@@ -595,6 +571,7 @@ export function Trades() {
                 {a && <Crest team={a} />} {a && teamName(a)} <ArrowRightLeft />{" "}
                 {b && <Crest team={b} />} {b && teamName(b)}
               </strong>
+              {t.createdAt>0 && <small>{new Date(t.createdAt).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</small>}
               <Badge>
                 {confirmed
                   ? "Confirmed"

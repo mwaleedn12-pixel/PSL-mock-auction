@@ -70,6 +70,8 @@ AS $$ SELECT role FROM public.psl_user_roles WHERE user_id = auth.uid() $$;
 CREATE OR REPLACE FUNCTION public.psl_is_auctioneer()
 RETURNS BOOLEAN LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public
 AS $$ SELECT COALESCE(public.psl_my_role() = 'admin', FALSE) $$;
+REVOKE EXECUTE ON FUNCTION public.psl_my_role(), public.psl_is_auctioneer() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.psl_my_role(), public.psl_is_auctioneer() TO authenticated;
 
 DROP POLICY IF EXISTS "Allow public read access to psl_auction_rooms" ON public.psl_auction_rooms;
 DROP POLICY IF EXISTS "Allow public insert/update to psl_auction_rooms" ON public.psl_auction_rooms;
@@ -81,8 +83,15 @@ DROP POLICY IF EXISTS "Allow public insert to psl_auction_events" ON public.psl_
 DROP POLICY IF EXISTS "psl rooms public read" ON public.psl_auction_rooms;
 CREATE POLICY "psl rooms public read" ON public.psl_auction_rooms FOR SELECT USING (true);
 DROP POLICY IF EXISTS "psl rooms auctioneer write" ON public.psl_auction_rooms;
-CREATE POLICY "psl rooms auctioneer write" ON public.psl_auction_rooms
-  FOR ALL TO authenticated USING (public.psl_is_auctioneer()) WITH CHECK (public.psl_is_auctioneer());
+DROP POLICY IF EXISTS "psl rooms auctioneer insert" ON public.psl_auction_rooms;
+DROP POLICY IF EXISTS "psl rooms auctioneer update" ON public.psl_auction_rooms;
+DROP POLICY IF EXISTS "psl rooms auctioneer delete" ON public.psl_auction_rooms;
+CREATE POLICY "psl rooms auctioneer insert" ON public.psl_auction_rooms
+  FOR INSERT TO authenticated WITH CHECK ((SELECT public.psl_is_auctioneer()));
+CREATE POLICY "psl rooms auctioneer update" ON public.psl_auction_rooms
+  FOR UPDATE TO authenticated USING ((SELECT public.psl_is_auctioneer())) WITH CHECK ((SELECT public.psl_is_auctioneer()));
+CREATE POLICY "psl rooms auctioneer delete" ON public.psl_auction_rooms
+  FOR DELETE TO authenticated USING ((SELECT public.psl_is_auctioneer()));
 
 -- Remove private strategy/chat data written by earlier permissive versions.
 UPDATE public.psl_auction_rooms r
@@ -109,7 +118,7 @@ CREATE POLICY "psl events auctioneer insert" ON public.psl_auction_events
 
 DROP POLICY IF EXISTS "psl roles own read" ON public.psl_user_roles;
 CREATE POLICY "psl roles own read" ON public.psl_user_roles
-  FOR SELECT TO authenticated USING (user_id = auth.uid());
+  FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
 
 CREATE TABLE IF NOT EXISTS public.psl_franchise_invites (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -133,8 +142,8 @@ ALTER TABLE public.psl_private_team_state ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "psl private team state read" ON public.psl_private_team_state;
 CREATE POLICY "psl private team state read" ON public.psl_private_team_state
   FOR SELECT TO authenticated USING (
-    public.psl_is_auctioneer() OR EXISTS (
-      SELECT 1 FROM public.psl_user_roles r WHERE r.user_id = auth.uid()
+    (SELECT public.psl_is_auctioneer()) OR EXISTS (
+      SELECT 1 FROM public.psl_user_roles r WHERE r.user_id = (SELECT auth.uid())
         AND r.role = 'team_owner' AND r.franchise_id = psl_private_team_state.franchise_id
     )
   );

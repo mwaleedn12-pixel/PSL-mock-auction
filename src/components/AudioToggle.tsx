@@ -12,8 +12,8 @@ export const AudioToggle: React.FC<{compact?:boolean}> = ({compact}) => {
   const voiceOn = useSyncExternalStore(soundEngine.subscribe, () => soundEngine.isVoiceEnabled(), () => true);
   useEffect(() => {
     const unlock = () => soundEngine.unlock();
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
     return () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);

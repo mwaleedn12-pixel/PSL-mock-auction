@@ -7,7 +7,7 @@ import { Crown, ArrowLeft, ArrowRight, CalendarDays, Gavel, LockKeyhole, Plus, S
 import { useMotionPreference, usePreference } from "@/components/HammerdownFrame";
 import { useAuction, type AuctionSetup } from "@/context/AuctionContext";
 import type { AdminUser, Franchise } from "@/types/auction";
-import { baseline, platformCatalogue, ruleDefaults, SUPPORT } from "@/lib/platform";
+import { baseline, platformCatalogue, ruleDefaults, SUPPORT, visibleInAuction } from "@/lib/platform";
 import { trackAuctions } from "./Overview";
 import { Platform, platformRequest, type PlatformData } from "./Platform";
 import { useDesk, DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
@@ -20,6 +20,8 @@ import { RosterDialog } from "./Rosters";
 import { stadiumSurface } from "@/lib/stadiumSurface";
 import "./admin.css";
 import "./desk-refresh.css";
+import { TabRefresh } from "@/components/TabRefresh";
+import { PauseRequests } from "@/components/PauseRequests";
 import { isIPL, currency, iplTeams, iplPlayers, leagueLogo } from "@/data/ipl";
 
 import {AccountBar} from "@/components/AccountBar";
@@ -148,6 +150,11 @@ function Workspace({user}:{user:AdminUser}){
     window.history.pushState(null,"",id?"#"+id:"/admin");
     setScreen(id);setTab(tabs.find(t=>t===sessionStorage.getItem(user.id+":"+location.hash))||"Teams");close();window.scrollTo({top:0,behavior:"instant"});
   };
+  const refreshDesk=async()=>{
+    if(busy)throw Error("Wait for your changes to save.");
+    if(!selected || active)await app.refreshAuction();
+    if(!selected || !active)setSaved(await drafts(user.id));
+  };
   const write=async (draft?:AuctionSetup,remove?:string)=>{
     if(busy) return false;
     setBusy(true);
@@ -217,8 +224,11 @@ function Workspace({user}:{user:AdminUser}){
     requestAnimationFrame(()=>document.getElementById("ad-tabs")?.scrollIntoView({block:"start"}));
   };
   const setInvite=(team:string,url:string)=>setInvites(old=>({...old,[team]:url}));
+  const deskRoom={...room,players:room.players.filter(p=>visibleInAuction(p,active && running ? app.currentPlayer?.id : undefined)
+    && (p.status!=="upcoming" || !defaults.hidden.includes(p.id)))};
   return <Header>
-    <DeskContext.Provider value={{room,catalogue,defaults,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate}}>
+    <DeskContext.Provider value={{room:deskRoom,catalogue,defaults,active,locked,show,close,save,changeTab,notice,feedback,invites,setInvite,activate,reload:selected?refreshDesk:undefined}}>
+    <PauseRequests/>
     {app.roomIssue && <p className="ad-note" role="status">{app.roomIssue} <button onClick={()=>location.reload()}>Retry</button></p>}
     {platformIssue && <p className="ad-note" role="status">{platformIssue} <button onClick={()=>retry(a=>a+1)}>Retry</button></p>}
     {screen==="create" || screen==="platform" || screen==="teams" || selected ? <button className="ad-back" onClick={()=>navigate()}><ArrowLeft/> Back to dashboard</button> : null}
@@ -233,12 +243,12 @@ function Workspace({user}:{user:AdminUser}){
           {user.email.toLowerCase()===SUPPORT && platform?.elevated && <button onClick={()=>navigate("platform")}><Crown/>Super admin</button>}
         </nav>
         {screen==="teams" ? <>
-          <PanelTitle title="My teams"/>
+          <PanelTitle title="My teams"><TabRefresh label="My teams" reload={refreshDesk} disabled={busy}/></PanelTitle>
           {all.flatMap(r=>r.franchises.filter(t=>t.claimedByUserId===user.id)).length ?
             all.map(r=>r.franchises.filter(t=>t.claimedByUserId===user.id).map(t=><button className="ad-auction ad-green" key={r.settings.id+t.id} onClick={()=>navigate(r.settings.id)}>{t.name} · {r.settings.name}</button>)) :
             <div className="ad-empty ad-line"><Shield/>No teams yet. When a league invites you to own a team, it appears here.</div>}
         </> : <>
-          <PanelTitle title="Auctions" count={all.length}><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
+          <PanelTitle title="Auctions" count={all.length}><TabRefresh label="My auctions" reload={refreshDesk} disabled={busy}/><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
           {all.map(r=><button className="ad-auction ad-green ad-line" key={r.settings.id} onClick={()=>navigate(r.settings.id)}>
             <img className="ad-psl" src={leagueLogo(r.settings)} alt={r.settings.season}/>
             <span className="ad-grow"><strong>{r.settings.name}</strong>

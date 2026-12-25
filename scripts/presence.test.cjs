@@ -49,6 +49,19 @@ function connect(team) {
     await count(["iu"]);
     const b = await connect("kk");
     await count(["iu", "kk"]);
+    async function checkReady(ready) {
+      assert.equal(await b.track({team:"kk",ready}),"ok");
+      const until=Date.now()+7000;
+      do {
+        const rows=Object.values(viewer.presenceState()).flat();
+        if(rows.some(r=>r.team==="kk" && r.ready===ready))return;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      } while(Date.now()<until);
+      throw Error("Readiness change did not reach the room");
+    }
+    await checkReady(true);
+    await checkReady(false);
+    console.log("PASS owner ready and undo across Supabase clients");
     const second = await connect("iu");
     await a.untrack();
     await count(["iu", "kk"]);

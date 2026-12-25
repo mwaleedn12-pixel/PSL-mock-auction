@@ -1,4 +1,5 @@
 import { ChevronDown, Download } from "lucide-react";
+import { useState } from "react";
 import { currency } from "@/data/ipl";
 import { playerColors } from "@/components/PlayerIdentity";
 import { useAuction } from "@/context/AuctionContext";
@@ -15,6 +16,8 @@ export function Standings() {
   const { franchises, players, currentPlayer, activeFranchise, auctionStatus, settings } =
     useAuction();
   const money=leagueMoney(settings);
+  const [making,setMaking]=useState("");
+  const [error,setError]=useState("");
   const liveId = auctionStatus === "Live" || auctionStatus === "Paused" ? currentPlayer?.id : undefined;
   const sold = players.filter((p) => p.status === "sold");
   const teams = franchises
@@ -32,6 +35,10 @@ export function Standings() {
       (a, b) =>
         b.squad.length-a.squad.length || b.spent-a.spent || a.team.name.localeCompare(b.team.name),
     );
+  const topSale=sold.reduce<typeof sold[number]|undefined>((top,p)=>!top||cost(p)>cost(top)?p:top,undefined);
+  const topTeam=teams.find(t=>t.team.id===topSale?.soldToFranchiseId);
+  const mostSpent=teams.reduce((top,t)=>t.spent>top.spent?t:top,teams[0]);
+  const largestPurse=teams.reduce((top,t)=>t.team.remainingPurse>top.team.remainingPurse?t:top,teams[0]);
   const download = () => {
     const rows = [
       ["Team", "Player", "Role", "Status", "Price ("+currency(settings)+")", "Base ("+currency(settings)+")"],
@@ -66,6 +73,15 @@ export function Standings() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  const report=async(format:"PDF"|"Excel")=>{
+    if(making)return;
+    setMaking(format);setError("");
+    try{
+      const {downloadResults}=await import("./resultsReport");
+      await downloadResults(format,settings,teams);
+    }catch{setError("Couldn't prepare the report. Please retry.")}
+    finally{setMaking("")}
+  };
   return (
     <>
       <PanelTitle
@@ -74,10 +90,23 @@ export function Standings() {
         }
       >
         <Badge>{auctionStatus}</Badge>
+        {auctionStatus==="Completed" && (["PDF","Excel"] as const).map(format=>
+          <button className="ad-btn" key={format} disabled={!!making} onClick={()=>report(format)}>
+            <Download/> {making===format?"Preparing…":"Download "+format}
+          </button>)}
         <button className="ad-btn" onClick={download}>
           <Download /> Download CSV
         </button>
       </PanelTitle>
+      {error && <p role="alert" className="ad-note">{error}</p>}
+      {topSale && topTeam && <section className="hd-insights" aria-label="Auction highlights">
+        <article style={colors(topTeam.team)}><b>Highest sale</b><strong>{topSale.name}</strong>
+          <small>{money(cost(topSale))} · {teamName(topTeam.team)}</small></article>
+        <article style={colors(mostSpent.team)}><b>Highest auction spend</b><strong>{teamName(mostSpent.team)}</strong>
+          <small>{money(mostSpent.spent)} at auction</small></article>
+        <article style={colors(largestPurse.team)}><b>Largest remaining purse</b><strong>{teamName(largestPurse.team)}</strong>
+          <small>{money(largestPurse.team.remainingPurse)} available</small></article>
+      </section>}
       <div className="ad-wrap">
         <Badge>{sold.length} sold</Badge>
         <Badge>

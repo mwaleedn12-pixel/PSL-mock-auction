@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   Camera,
@@ -16,7 +16,8 @@ import { PlayerGrid } from "./PlayerGrid";
 import { HistoryPanel, HistoryDialog } from "./History";
 import { iplPlayers, isIPL, currency } from "@/data/ipl";
 import {leagueMoney} from "./model";
-import { catalogue as pslCatalogue } from "@/data/expandedPlayers";
+import { baseline, catalogueGroups, visibleInAuction } from "@/lib/platform";
+
 
 import type { Player, PlayerRole } from "@/types/auction";
 import {
@@ -29,6 +30,8 @@ import {
   type Popup,
 } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Photo } from "./ui";
+
+const {visible:pslCatalogue}=catalogueGroups(baseline);
 
 const styles = [
   "Right-arm fast",
@@ -93,8 +96,10 @@ function Browser() {
   const ipl = isIPL(settings);
   const custom=useDesk().catalogue;
   const catalogue=ipl?iplPlayers:custom || pslCatalogue;
-  const existing = new Set(players.map(identity));
-  const pool = catalogue.filter((p) => !existing.has(identity(p)));
+  const pool = useMemo(()=>{
+    const existing = new Set(players.map(identity));
+    return catalogue.filter((p) => !existing.has(identity(p)));
+  },[players,catalogue]);
   const [query, search] = useState("");
   const [role, filter] = useState<PlayerRole | "All">("All");
   const [limit,more]=useState(36);
@@ -102,13 +107,11 @@ function Browser() {
     () =>
       new Set(pool.map((p) => p.id)),
   );
-  const filtered = pool.filter(
-    (p) =>
-      (role === "All" || p.primaryRole === role) &&
-      (p.name + " " + p.nationality)
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
-  );
+  const filtered = useMemo(()=>{
+    const needle=query.toLowerCase().trim();
+    return pool.filter(p => (role==="All" || p.primaryRole===role) &&
+      (!needle || (p.name+" "+p.nationality).toLowerCase().includes(needle)));
+  },[pool,role,query]);
   const select = (items: Player[], yes: boolean) => {
     const next = new Set(marked);
     items.forEach((p) => (yes ? next.add(p.id) : next.delete(p.id)));
@@ -116,6 +119,7 @@ function Browser() {
   };
   const add = () => {
     const tiers = limits(settings).tiers;
+    const existingIds=new Set(players.map(row=>row.id));
     const rows = pool
       .filter((p) => marked.has(p.id))
       .map((p) => {
@@ -128,7 +132,7 @@ function Browser() {
         );
         return {
           ...p,
-          id: players.some((row) => row.id === p.id)
+          id: existingIds.has(p.id)
             ? crypto.randomUUID()
             : p.id,
           basePrice,
@@ -212,10 +216,13 @@ function Browser() {
 }
 export function Pool() {
   const {
-    room: { players },
+    room: { players: allPlayers },
+    defaults,
     show,
     locked,
   } = useDesk();
+  const players=useMemo(()=>allPlayers.filter(p=>visibleInAuction(p) &&
+    (p.status!=="upcoming" || !defaults?.hidden.includes(p.id))),[allPlayers,defaults]);
   return (
     <>
       <HistoryPanel />
@@ -643,7 +650,7 @@ function Import({ photos = false }: { photos?: boolean }) {
   };
   return (
     <ModalBox wide title={photos ? "Upload photos" : "Import Excel or CSV"}>
-      {photos && canFillPhoto && <p>Only new players without a picture can be matched. Existing photos are skipped.</p>}
+      {photos && canFillPhoto && <p>Use the player's ID as the filename. Profiles with existing photos are skipped.</p>}
       <div className={photos ? "" : "ad-upload"}>
         <label
           className="ad-drop"
