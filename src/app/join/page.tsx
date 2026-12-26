@@ -4,7 +4,7 @@ import { Ticket, ArrowRight } from "lucide-react";
 import React, { useState } from "react";
 import "../admin/admin.css";
 import Link from "next/link";
-import { scoped } from "@/lib/supabase";
+import { multiRoomEnabled, scoped } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import { useAuction } from "@/context/AuctionContext";
 import {
@@ -122,7 +122,7 @@ export default function JoinAuctionPage() {
       const team = params.get("team") || "", code = params.get("invite") || "";
       if (team && code) sessionStorage.setItem("pendingInvite", raw);
       else sessionStorage.removeItem("pendingInvite");
-      if (location.hash) history.replaceState(history.state, "", location.pathname);
+      if (location.hash) history.replaceState(history.state, "", location.pathname+location.search);
       setInvite({ team, code });
     };
     readInvite();
@@ -151,7 +151,7 @@ export default function JoinAuctionPage() {
               catch { return setError("Paste the complete team invitation link."); }
               const params = new URLSearchParams(url.hash.slice(1));
               const team = params.get("team"), code = params.get("invite");
-              if(scoped && team && code && url.origin===location.origin && url.pathname==="/join" && url.searchParams.has("auction")){
+              if(multiRoomEnabled && team && code && url.origin===location.origin && url.pathname==="/join" && (url.searchParams.has("auction") || scoped)){
                 location.assign(url.href);return;
               }
               if (!["http:", "https:"].includes(url.protocol) || !/^\/join\/?$/.test(url.pathname) || !team || !code || !franchises.some(f => f.id === team))

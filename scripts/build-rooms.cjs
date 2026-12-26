@@ -56,5 +56,12 @@ function build(){
 module.exports=build;
 if(require.main===module) {
  fs.mkdirSync("build",{recursive:true});
- fs.writeFileSync("build/rooms-staging.sql",build());
+ const sql=build();
+ fs.writeFileSync("build/rooms-staging.sql",sql);
+ // Existing installations only need the roster routines, not a room reinstall.
+ const begin=sql.indexOf("create or replace function public.hd_owner(");
+ const end=sql.indexOf("end $$;",begin);
+ if(begin<0 || end<0)throw Error("Missing hd_owner definition");
+ fs.writeFileSync("build/roster-upgrade.sql",read("owner_actions").replace(/commit;\s*$/,()=>
+   sql.slice(begin,end+7)+"\nrevoke all on function public.hd_owner(jsonb) from public,anon;\ngrant execute on function public.hd_owner(jsonb) to authenticated;\ncommit;\n"));
 }

@@ -144,6 +144,17 @@ async function main(){
  await sync(u=>u.auctionStatus==="Live","start")
  admin().openRun([one.id,two.id])
  await sync(u=>u.currentPlayer?.id===one.id,"opening")
+ const started = admin().settings.openedAt
+ assert.ok(await viewers().stopAutoRun())
+ assert.ok(await users[0].stopAutoRun())
+ assert.equal(await admin().stopAutoRun(),"")
+ await sync(u=>u.settings.openingQueue?.length===0 && u.settings.customQueue?.[0]===two.id,"hold category")
+ assert.ok(users.every(u=>u.settings.openedAt===started && u.currentPlayer?.id===one.id && u.isTimerRunning))
+ for(const enabled of [true,false]){
+   admin().updateSettings({allowTradesAfterAuction:enabled})
+   await sync(u=>u.settings.allowTradesAfterAuction===enabled,"live post-trade permission")
+ }
+ console.log("PASS host-only stop, preserved current player, custom queue and live post-trade toggle")
  if(isolated){
    const race=await Promise.all([users[2].placeBid(),users[3].placeBid()])
    assert.equal(race.filter(v=>v.success).length,1,JSON.stringify(race))
@@ -163,6 +174,11 @@ async function main(){
    sockets[8].online=true
    await admin().refreshAuction()
    await sync(u=>u.currentPlayer?.soldToFranchiseId===clubs[1].id,"resync sold")
+   await db.exec("update hd_rooms set state=jsonb_set(state,'{announcementOverlay,expiresAt}','1'); select hd_tick()")
+   await relay()
+   await sync(u=>!u.currentPlayer && !u.isTimerRunning && u.settings.customQueue[0]===two.id,"hold after sale")
+   admin().openRun([two.id])
+   await sync(u=>u.currentPlayer?.id===two.id && u.isTimerRunning,"manual restart")
    console.log("PASS 10 clients on isolated room SQL, simultaneous bids, RTM, host offline and reconnect")
    return
  }

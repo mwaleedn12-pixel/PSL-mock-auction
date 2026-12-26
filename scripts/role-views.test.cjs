@@ -53,15 +53,35 @@ const render = (Component, props = {}) =>
 const signing = () => render(Rosters, { tab: "Pre-auction signings" });
 app = { role: "admin", auctionStatus: "Ready" };
 assert.match(signing(), /Lock signings/);
-assert.doesNotMatch(signing(), /Add signing/);
+assert.equal(signing().match(/Add signing/g).length,room.franchises.length);
 assert.match(render(Trades), /Lock trades/);
-assert.doesNotMatch(render(Trades), /Record a trade/);
+assert.match(render(Trades), /Record a trade/);
+{
+  const { draftRosterChange } = require("../src/app/admin/draftRoster");
+  const { rebalance } = require("../src/app/admin/model");
+  const [a,b] = room.franchises;
+  const player = {...room.players[0],previousFranchiseId:a.id};
+  const draft = {...room,players:[player],settings:{...room.settings,allowTradesBeforeAuction:true}};
+  const update = (before, command) => rebalance(before, {...before,...draftRosterChange(before,command)});
+  const sign = {op:"sign",kind:"retained",player:player.id,actingTeam:a.id,price:1000000};
+  assert.throws(()=>update(draft,{...sign,actingTeam:b.id}),/previous squad/);
+  const signed = update(draft,sign);
+  assert.equal(signed.franchises[0].remainingPurse,a.remainingPurse-sign.price);
+  assert.equal(update(signed,{...sign,op:"remove"}).franchises[0].remainingPurse,a.remainingPurse);
+  const transfer = {op:"offer",actingTeam:a.id,team:b.id,giveIds:[player.id],takeIds:[],requestedCash:250000};
+  const traded = update(signed,transfer);
+  assert.equal(traded.players[0].soldToFranchiseId,b.id);
+  assert.equal(traded.franchises[0].remainingPurse,a.remainingPurse+transfer.requestedCash);
+  assert.equal(traded.franchises[1].remainingPurse,b.remainingPurse-sign.price-transfer.requestedCash);
+  assert.deepEqual(rebalance(traded,traded).franchises,traded.franchises);
+  assert.throws(()=>update({...signed,settings:{...signed.settings,allowTradesBeforeAuction:false}},transfer),/trade partner/);
+}
 assert.match(render(Pool), /Delete player catalogue/);
 assert.match(
   render(PoolDialog, { popup: { kind: "clearPool" } }),
   /Delete catalogue/,
 );
-assert.equal(render(RosterDialog, { popup: { kind: "trade" } }), "");
+assert.match(render(RosterDialog, { popup: { kind: "trade" } }), /Record trade/);
 app = {
   role: "team_owner",
   activeFranchise: room.franchises[0],

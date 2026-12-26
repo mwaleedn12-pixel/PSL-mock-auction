@@ -28,6 +28,11 @@ async function main(){
   await sql("insert into psl_user_roles values($1,'admin','Host')",id);
   await sql("select hd_create($1)",JSON.stringify(fixture(r)));
  }
+ const hostSign = (r,club)=>sql("select hd_owner($1) state", JSON.stringify({op:"sign",room:r,player:"p1",kind:"retained",price:6000000,actingTeam:club}));
+ await assert.rejects(()=>hostSign(a,"iu"),/Join the current/);
+ await db.exec("begin");
+ assert.equal((await hostSign(b,"iu")).state.players[0].soldToFranchiseId,"iu");
+ await db.exec("rollback");
  await assert.rejects(()=>save(a,fixture(a),1));
  await assert.rejects(()=>command(a,"issue",{team:"iu"}));
  await login(host);

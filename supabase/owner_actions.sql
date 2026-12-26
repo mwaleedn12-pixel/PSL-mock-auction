@@ -6,6 +6,7 @@ grant select on public.psl_user_roles, public.psl_private_team_state, public.psl
 create or replace function public.psl_owner_action(command jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
 declare
+  host boolean:=false; post boolean; actor_role text;
   room jsonb; cfg jsonb; pool jsonb; teams jsonb; offers jsonb; deal jsonb;
   me text; a text; b text; giving text[]; taking text[]; involved text[]; cash bigint:=0;
   op text:=command->>'op'; pid text:=command->>'player'; kind text:=command->>'kind';
@@ -13,7 +14,14 @@ declare
   retained int; direct int; extra int; overseas int; spent bigint; old_spent bigint;
   purse bigint; bonus bigint; old_bonus bigint; squad int;
 begin
-  select franchise_id into me from public.psl_user_roles where user_id=auth.uid() and role='team_owner';
+  select role,franchise_id into actor_role,me from public.psl_user_roles where user_id=auth.uid();
+  host:=coalesce(actor_role='admin',false);
+  if host then
+    if op not in ('sign','remove','offer') then raise exception 'Only owners can respond or set lineups'; end if;
+    me:=command->>'actingTeam';
+  elsif actor_role is distinct from 'team_owner' then
+    raise exception 'Join the current auction first';
+  end if;
   select state into room from public.psl_auction_rooms where room_id='psl12-main' for update;
   cfg:=room->'settings'; pool:=room->'players'; teams:=room->'franchises'; offers:=coalesce(room->'tradeOffers','[]');
   if me is null or not exists(select from jsonb_array_elements(teams) f where f->>'id'=me)
@@ -37,10 +45,11 @@ begin
     update public.psl_auction_rooms set state=room where room_id='psl12-main';
     return room;
   end if;
-  if coalesce(room->>'auctionStatus','') not in ('Draft','Configuration','Ready') then raise exception 'The auction has already started'; end if;
+  post:=coalesce(room->>'auctionStatus'='Completed',false);
+  if not (post and op in ('offer','accept','reject','cancel')) and coalesce(room->>'auctionStatus','') not in ('Draft','Configuration','Ready') then raise exception 'The auction has already started'; end if;
   a:=me;
   if op in ('sign','remove') then
-    if (cfg->>'signingsLocked')::boolean then raise exception 'Signings are locked'; end if;
+    if not host and (cfg->>'signingsLocked')::boolean then raise exception 'Signings are locked'; end if;
     select x, ord-1 into item,pos from jsonb_array_elements(pool) with ordinality t(x,ord) where x->>'id'=pid;
     if item is null or not coalesce((item->>'status'='upcoming' and item->>'soldToFranchiseId' is null and op='sign')
        or (item->>'soldToFranchiseId'=me and item->>'status' in ('retained','direct_signing')),false)
@@ -62,7 +71,8 @@ begin
     end if;
     pool:=jsonb_set(pool,array[pos::text],item);
   elsif op in ('offer','accept','reject','cancel') then
-    if (cfg->>'allowTradesBeforeAuction')::boolean=false then raise exception 'Trades are locked'; end if;
+    if (post and not coalesce((cfg->>'allowTradesAfterAuction')::boolean,false))
+       or (not post and (cfg->>'allowTradesBeforeAuction')::boolean=false) then raise exception 'Trades are locked'; end if;
     if op='offer' then
       if command->>'replace' is not null then
         select ord-1 into pos from jsonb_array_elements(offers) with ordinality t(x,ord)
@@ -74,14 +84,14 @@ begin
         else array_remove(array[nullif(command->>'give','')],null) end;
       taking:=case when command ? 'takeIds' then array(select jsonb_array_elements_text(command->'takeIds'))
         else array_remove(array[nullif(command->>'take','')],null) end;
-      deal:=jsonb_build_object('id',gen_random_uuid(),'createdAt',floor(extract(epoch from now())*1000),'status','pending',
+      deal:=jsonb_build_object('id',gen_random_uuid(),'createdAt',floor(extract(epoch from now())*1000),'status',case when host then 'approved_by_admin' else 'pending' end,'postAuction',post,
         'fromFranchiseId',me,'toFranchiseId',command->>'team','offeredPlayerId',giving[1],'requestedPlayerId',taking[1],
         'offeredPlayerIds',giving,'requestedPlayerIds',taking,'offeredCash',coalesce((command->>'cash')::bigint,0),
         'requestedCash',coalesce((command->>'requestedCash')::bigint,0));
       offers:=jsonb_build_array(deal)||offers;
     else
       select x,ord-1 into deal,pos from jsonb_array_elements(offers) with ordinality t(x,ord) where x->>'id'=command->>'id' and x->>'status'='pending';
-      if deal is null or me is distinct from (case when op='cancel' then deal->>'fromFranchiseId' else deal->>'toFranchiseId' end)
+      if deal is null or (op='accept' and post<>coalesce((deal->>'postAuction')::boolean,false)) or me is distinct from (case when op='cancel' then deal->>'fromFranchiseId' else deal->>'toFranchiseId' end)
         then raise exception 'Only the relevant owner can respond'; end if;
       offers:=jsonb_set(offers,array[pos::text,'status'],to_jsonb(case op when 'accept' then 'accepted' when 'cancel' then 'cancelled' else 'rejected' end));
     end if;
@@ -102,7 +112,7 @@ begin
         or cardinality(involved)<>(select count(distinct p->>'id') from jsonb_array_elements(pool) p
           where p->>'id'=any(involved) and
             (p->>'soldToFranchiseId'=case when p->>'id'=any(giving) then a else b end
-             or (p->>'soldToFranchiseId' is null and p->>'status'='upcoming'
+             or (not post and p->>'soldToFranchiseId' is null and p->>'status'='upcoming'
                and p->>'previousFranchiseId'=case when p->>'id'=any(giving) then a else b end
                and (p->>'lastPSLPrice')::bigint>0)))
         then raise exception 'Check players and trade partner'; end if;
@@ -110,6 +120,7 @@ begin
         and (o->>'offeredPlayerId'=any(involved) or o->>'requestedPlayerId'=any(involved)
           or o->'offeredPlayerIds' ?| involved or o->'requestedPlayerIds' ?| involved))
         then raise exception 'A player is already in a pending trade'; end if;
+      if host then op:='accept'; end if;
       if op='accept' then
         select jsonb_agg(case when x->>'id'=any(involved) then x||
           case when x->>'soldToFranchiseId' is null then jsonb_build_object(
@@ -132,7 +143,8 @@ begin
       if retained>(case when (cfg->>'allowRetentions')::boolean=false then 0 else (cfg->>'maxRetentions')::int end)
         or extra>coalesce((cfg->>'maxAdditionalSignings')::int,0)
         or direct>(cfg->>'maxDirectForeignSignings')::int-coalesce((cfg->>'maxAdditionalSignings')::int,0)
-        or squad>coalesce((cfg->>'maxSignings')::int,(cfg->>'maxRetentions')::int+(cfg->>'maxDirectForeignSignings')::int)
+        or (not post and squad>coalesce((cfg->>'maxSignings')::int,(cfg->>'maxRetentions')::int+(cfg->>'maxDirectForeignSignings')::int))
+        or (post and squad<least((cfg->>'minSquadSize')::int,(team->>'squadCount')::int))
         or squad>(cfg->>'maxSquadSize')::int or overseas>coalesce((cfg->>'maxOverseasSquad')::int,7) then raise exception 'Signing or squad limit exceeded for %',tid; end if;
       bonus:=coalesce((cfg->>'directSigningBonus')::bigint,greatest(0,(cfg->>'maxQualifyingPurse')::bigint-(cfg->>'totalPursePerTeam')::bigint));
       select coalesce(sum((p->>'soldPrice')::bigint),0),case when bool_or(p->>'status'='direct_signing' and not coalesce((p->>'additionalSigning')::boolean,false)) then bonus else 0 end
@@ -153,7 +165,10 @@ begin
     end loop;
   end if;
   room:=room||jsonb_build_object('players',pool,'franchises',teams,'tradeOffers',offers);
+  -- Mark only the validated write, never the general room-save RPC.
+  if host then perform set_config('hammerdown.roster_write','validated',true); end if;
   update public.psl_auction_rooms set state=room where room_id='psl12-main';
+  if host then perform set_config('hammerdown.roster_write','',true); end if;
   return room;
 end $$;
 revoke all on function public.psl_owner_action(jsonb) from public, anon;
@@ -165,6 +180,7 @@ declare
  prior jsonb;
 begin
  if not exists(select from public.psl_user_roles where user_id=auth.uid() and role='admin') then return new; end if;
+ if current_setting('hammerdown.roster_write',true)='validated' then return new; end if;
  if tg_op='INSERT' then
    select state into prior from public.psl_auction_rooms where room_id=new.room_id;
  else prior:=old.state; end if;

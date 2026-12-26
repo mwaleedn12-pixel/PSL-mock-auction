@@ -70,7 +70,12 @@ export function rebalance(room: AuctionSetup, next: AuctionSetup) {
     const bonus = paid(next,t) ? limits(next.settings).bonus : 0;
     const prevBonus = paid(room,t) ? limits(room.settings).bonus : 0;
     const initialPurse = next.settings.totalPursePerTeam + bonus;
-    const remainingPurse = old ? old.remainingPurse + next.settings.totalPursePerTeam - room.settings.totalPursePerTeam
+    const cash = next.tradeOffers.reduce((amount, offer) => {
+      if (offer.status !== "approved_by_admin" || room.tradeOffers.some(prev=>prev.id===offer.id)) return amount;
+      const paid = (offer.offeredCash || 0) - (offer.requestedCash || 0);
+      return amount + (offer.fromFranchiseId===t.id ? -paid : offer.toFranchiseId===t.id ? paid : 0);
+    },0);
+    const remainingPurse = old ? old.remainingPurse + cash + next.settings.totalPursePerTeam - room.settings.totalPursePerTeam
       + bonus - prevBonus + signedCost(before) - signedCost(squad) : initialPurse - signedCost(squad);
     const { minSquadSize,maxSquadSize } = next.settings;
     const {min,max} = limits(next.settings);

@@ -7,7 +7,52 @@ import { useAuction } from "@/context/AuctionContext";
 import { stadiumSurface } from "@/lib/stadiumSurface";
 import { Navbar } from "./Navbar";
 
+// Next can replace the initial head on a redirect. Chrome keeps the old zoom
+// once painted, so briefly supply a fitted scale, then let rotation fit natively.
+function useDesktopViewport() {
+  React.useEffect(() => {
+    window.dispatchEvent(new Event("hd-viewport-ready"));
+    const base = "width=1280, user-scalable=yes";
+    let frame = 0;
+    let attempts = 0;
+    let fitting = false;
+    let touched = false;
+    const onTouch = () => { touched = true; };
+    const tags = () => document.querySelectorAll<HTMLMetaElement>('meta[name="viewport"]');
+    const normalize = () => tags().forEach(tag => {
+      if (tag.content !== base) tag.content = base;
+    });
+    const fit = () => {
+      if (fitting) return;
+      const view = window.visualViewport;
+      if (!touched && attempts < 3 && view && view.width > 0 && view.width < 1278 && navigator.maxTouchPoints > 0) {
+        attempts++;
+        fitting = true;
+        const scale = view.width * view.scale / 1280;
+        tags().forEach(tag => { tag.content = base + ", initial-scale=" + scale; });
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            normalize();
+            fitting = false;
+          });
+        });
+      } else normalize();
+    };
+    const observer = new MutationObserver(fit);
+    observer.observe(document.head, {childList:true, subtree:true, attributes:true, attributeFilter:["content"]});
+    window.addEventListener("touchstart", onTouch, { passive:true, once:true });
+    fit();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("touchstart", onTouch);
+      normalize();
+    };
+  }, []);
+}
+
 export const AuctionLayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  useDesktopViewport();
   const { role, activeFranchise, themeMode, authIssue, logoutToSpectator } = useAuction();
   const pathname = usePathname();
   const isDark = themeMode === "broadcast_dark";

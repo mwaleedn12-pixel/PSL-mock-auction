@@ -19,6 +19,7 @@ function readVisits(id:string):Visit[]{
 export function useRoomPresence(auction: string, team?: string, host=false) {
   const [visits,setVisits]=useState<Visit[]>([]);
   const [people, setPeople] = useState(0);
+  const [spectators, setSpectators] = useState(0);
   const [present, setPresent] = useState<Set<string>>(() => new Set());
   const [ready, setReady] = useState<Set<string>>(()=>new Set());
   const [joined,setJoined]=useState(false);
@@ -28,7 +29,7 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
   useEffect(() => {
     const history=auction && !scoped?readVisits(auction):[];
     setVisits(history);
-    setPeople(0);
+    setPeople(0); setSpectators(0);
     setReady(new Set());
     setPresent(new Set());
     setJoined(false);
@@ -109,7 +110,9 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
           if(!scoped)reconcile(sessions);
           else void loadVisits();
           const seats=new Set(sessions.map(s=>s.team || (s.host?"host":"")).filter(Boolean));
-          setPeople(seats.size+sessions.filter(s=>!s.host && !s.team).length);
+          const viewers = sessions.filter(s=>!s.host && !s.team).length;
+          setSpectators(viewers);
+          setPeople(seats.size+viewers);
           const online = sessions
             .map((v) => v.team)
             .filter((id): id is string => !!id);
@@ -147,7 +150,7 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
             setJoined(false);
             setReady(new Set());
             setPresent(new Set());
-            setPeople(0);
+            setPeople(0); setSpectators(0);
           }
         });
     }
@@ -170,6 +173,6 @@ export function useRoomPresence(auction: string, team?: string, host=false) {
       window.removeEventListener("pageshow", connect);
     };
   }, [auction, team,host]);
-  return {present,people,ready,issue,sending,joined,visits,
+  return {present,people,spectators,ready,issue,sending,joined,visits,
     toggleReady:()=>{if(team && !sending)void update.current?.(!ready.has(team))}};
 }

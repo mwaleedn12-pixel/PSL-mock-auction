@@ -60,7 +60,17 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   const assert = require("assert/strict");
   const sign = { op: "sign", player: "p1", kind: "retained", price: 100 };
   await assert.rejects(run(sign), /Join the current/);
+  await db.exec("begin");
+  assert.equal((await run({...sign,actingTeam:"t1"})).players[0].status,"retained");
+  assert.equal((await run({...sign,actingTeam:"t2",player:"p2"})).players[1].status,"retained");
+  const record={op:"offer",actingTeam:"t1",team:"t2",giveIds:["p1"],takeIds:["p2"]};
+  const traded=await run(record);
+  assert.equal(traded.tradeOffers[0].status,"approved_by_admin");
+  assert.equal(traded.players[0].soldToFranchiseId,"t2");
+  await db.exec("rollback");
+  await assert.rejects(run({...sign,actingTeam:"t2"}),/previous squad/);
   await login(1);
+  await assert.rejects(run({...sign,actingTeam:"t2",player:"p2"}),/previous squad/);
   await assert.rejects(remove(), /Auctioneer required/);
   const historic = room.players.map((p,i)=>({...p,lastPSLPrice:i?4250000:19000000}));
   historic.push({...historic[0],id:"p3",lastPSLPrice:1500000});
@@ -91,6 +101,19 @@ create table psl_private_team_state(id int);create table psl_auction_owner_messa
   await run({op:"cancel",id:pending.id});
   await db.query("update psl_auction_rooms set state=$1",[JSON.stringify(room)]);
   console.log("PASS previous-season multi-player trade, price, holds, slots and purse");
+  const complete={...room,auctionStatus:"Completed",players:room.players.map((p,i)=>({...p,status:"sold",soldPrice:100,soldToFranchiseId:i?"t2":"t1"}))};
+  const seed=async data=>db.query("update psl_auction_rooms set state=$1",[JSON.stringify(data)]);
+  await seed(complete);
+  await assert.rejects(run(record),/locked/);
+  complete.settings={...complete.settings,allowTradesAfterAuction:true,allowTradesBeforeAuction:false};
+  await seed(complete);
+  await assert.rejects(run(sign),/already started/);
+  const post=(await run(record)).tradeOffers[0];
+  await login(2);
+  assert.equal((await run({op:"accept",id:post.id})).players[0].soldToFranchiseId,"t2");
+  await login(1);
+  await seed(room);
+  console.log("PASS host signings, atomic trades, owner boundaries and post-auction windows");
   await db.exec(
     "select psl_update_name('Test Owner');select psl_submit_review(4,'Great');select psl_submit_review(5,'Excellent')",
   );

@@ -51,7 +51,7 @@ function load(clip: string) {
   return request;
 }
 export function warmHook(ctx: AudioContext | null, id: string) {
-  if (ctx) playlists.get(id)?.forEach(load);
+  playlists.get(id)?.forEach(load);
 }
 
 // An expired sale, mute, undo or room exit also cancels an outstanding decode.

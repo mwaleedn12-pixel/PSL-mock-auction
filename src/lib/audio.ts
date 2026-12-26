@@ -259,10 +259,10 @@ class SoundEngine {
     this.speakAnnouncement(
       this.choosePhrase("opening", [
         "Next up, " + name + ". Base price, " + price + ".",
-        "On the block now, " + name + ". We open at " + price + ".",
-        name + ". Who will open at " + price + "?",
-        "Our next player is " + name + ". Starting at " + price + ".",
-        "Bidding opens for " + name + ", at " + price + ".",
+        "Next player is " + name + ", with a base price of " + price + ".",
+        "Up next is " + name + ". Base price, " + price + ".",
+        "Our next player is " + name + ". The base price is " + price + ".",
+        "Coming up, " + name + ". Base price, " + price + ".",
       ]),
       true,
     );

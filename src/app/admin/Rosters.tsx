@@ -127,7 +127,8 @@ function Signings() {
   } = useDesk();
   const l = limits(s);
   const { role, authenticatedFranchiseId: mine } = useAuction();
-  const editable = role === "team_owner" && !locked && !s.signingsLocked;
+  const editable = !locked && (role === "admin" || (role === "team_owner" && !s.signingsLocked));
+  const canSign = (id:string) => editable && (role === "admin" || id === mine);
   const picks = players.filter(signed);
   const retained = picks.filter((p) => p.status === "retained").length;
   return (
@@ -225,7 +226,7 @@ function Signings() {
                 </div>
               </div>
               <div className="ad-wrap">
-                {!pool.length && (!editable || t.id !== mine) && (
+                {!pool.length && !canSign(t.id) && (
                   <small className="hd-no-picks">No signings yet.</small>
                 )}
                 {pool.map((p) => (
@@ -233,7 +234,7 @@ function Signings() {
                     key={p.id}
                     className="ad-pick ad-line hd-player-card hd-sweep"
                     style={playerColors(p)}
-                    disabled={!editable || t.id !== mine || p.tradedIn}
+                    disabled={!canSign(t.id) || p.tradedIn}
                     onClick={() => show("sign", { team: t, player: p })}
                   >
                     <Photo p={p} />
@@ -246,7 +247,7 @@ function Signings() {
                     </span>
                   </button>
                 ))}
-                {editable && t.id === mine && (
+                {canSign(t.id) && (
                   <button
                     className="ad-pick"
                     onClick={() => show("sign", { team: t })}
@@ -451,19 +452,26 @@ export function Rosters({ tab }: { tab: Tab }) {
   );
 }
 function useCommand() {
-  const { ownerAction } = useAuction();
-  const { notice, close } = useDesk();
+  const { ownerAction, role } = useAuction();
+  const { notice, close, active, room, save } = useDesk();
   const [busy, wait] = useState(false);
   const run = async (command: Record<string, unknown>) => {
     if (busy) return;
     wait(true);
     try {
+      if (role === "admin" && !active) {
+        const { draftRosterChange } = await import("./draftRoster");
+        await save(draftRosterChange(room, command));
+        return;
+      }
       const err = await ownerAction(command);
       if (err) notice(err);
       else {
         close();
         notice("Changes saved.");
       }
+    } catch (error) {
+      notice(error instanceof Error ? error.message : "Unable to save. Refresh and try again.");
     } finally {
       wait(false);
     }
@@ -476,14 +484,16 @@ export function Trades() {
   const {
     room: { players, tradeOffers, settings, franchises },
     show,
+    active,
     locked,
     save,
   } = useDesk();
   const { role, activeFranchise: mine, auctionStatus } = useAuction();
   const { run, busy } = useCommand();
   const [view, setView] = useState("My trades");
-  const open = settings.allowTradesBeforeAuction !== false;
-  const allowed = role === "team_owner" && mine && open && !locked && !busy;
+  const post = active && auctionStatus === "Completed";
+  const open = post ? settings.allowTradesAfterAuction === true : !locked && settings.allowTradesBeforeAuction !== false;
+  const allowed = role === "team_owner" && mine && open && !busy;
   const personal = tradeOffers.filter(
     (t) => mine && [t.fromFranchiseId, t.toFranchiseId].includes(mine.id),
   );
@@ -494,7 +504,8 @@ export function Trades() {
   return (
     <>
       <PanelTitle title="Trades" count={list.length}>
-        {role === "admin" && (
+        {open && <Badge>{post ? "Post-auction" : "Pre-auction"}</Badge>}
+        {role === "admin" && !locked && (
           <button
             className="ad-btn"
             disabled={locked}
@@ -508,15 +519,15 @@ export function Trades() {
             {open ? "Lock trades" : "Unlock trades"}
           </button>
         )}
-        {role === "team_owner" && mine && (
+        {(role === "admin" || (role === "team_owner" && mine)) && (
           <>
             <button
               className="ad-btn ad-go"
-              disabled={!allowed}
+              disabled={!open || busy || franchises.length < 2}
               onClick={() => show("trade")}
             >
               <ArrowRightLeft />
-              {open && !locked ? "Record a trade" : "Trades locked"}
+              {open ? "Record a trade" : "Trades locked"}
             </button>
           </>
         )}
@@ -534,9 +545,7 @@ export function Trades() {
           <ArrowRightLeft />
           <h3>{mine && (view==="Incoming" || view==="Outgoing")?"No pending "+view.toLowerCase()+" offers.":"No trades yet."}</h3>
           <p>
-            {!open ||
-            (locked &&
-              !["Ready", "Configuration", "Draft"].includes(auctionStatus))
+            {!open
               ? "Trades are locked."
               : mine
                 ? "Agree a deal with another team and record it here."
@@ -619,7 +628,7 @@ export function Trades() {
                   Download picture
                 </button>
               )}
-              {allowed &&
+              {allowed && mine &&
                 t.status === "pending" &&
                 (mine.id === t.toFranchiseId ? (
                   <>
@@ -665,12 +674,17 @@ export function Trades() {
   );
 }
 
-function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
+function TradeForm({ team: initialTeam, trade }: { team: Franchise; trade?: TradeOffer }) {
   const money = leagueMoney(useDesk().room.settings);
   const {
     room: { franchises, players, settings },
   } = useDesk();
   const { run, busy } = useCommand();
+  const { role, auctionStatus } = useAuction();
+  const post = useDesk().active && auctionStatus === "Completed";
+  const host = role === "admin";
+  const [source, setSource] = useState(initialTeam.id);
+  const team = franchises.find(f => f.id === source) ?? initialTeam;
   const [partner, choose] = useState(trade?.toFranchiseId || "");
   const [mode, switchMode] = useState(
     !trade
@@ -691,8 +705,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
   const mineGives = mode !== 1 || reverse;
   const partnerGives = mode !== 1 || !reverse;
   const held = heldPlayers(useDesk().room.tradeOffers, trade?.id);
-  const mine = tradePool(players, team, settings, held);
-  const theirs = other ? tradePool(players, other, settings, held) : [];
+  const mine = tradePool(players, team, settings, held, post);
+  const theirs = other ? tradePool(players, other, settings, held, post) : [];
   const selected = (pool: typeof mine, ids: string[]) =>
     pool.filter((c) => !c.reason && ids.includes(c.p.id)).map((c) => c.p);
   const outgoing = mineGives ? selected(mine, give) : [];
@@ -700,8 +714,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
   const change = mode ? (reverse ? cash : -cash) : 0;
   const previews = other
     ? [
-        previewDeal(players, team, outgoing, incoming, change, settings),
-        previewDeal(players, other, incoming, outgoing, -change, settings),
+        previewDeal(players, team, outgoing, incoming, change, settings, post),
+        previewDeal(players, other, incoming, outgoing, -change, settings, post),
       ]
     : [];
   const exceeds = previews.some((p) => p.invalid);
@@ -713,7 +727,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
           <button
             key={f.id}
             style={colors(f)}
-            disabled
+            disabled={!host}
+            onClick={() => { setSource(f.id); choose(""); offer([]); request([]); amount(0); }}
             aria-pressed={team.id === f.id}
           >
             <Crest team={f} />
@@ -742,8 +757,8 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
       </div>
       {other && (
         <small className="ad-inset">
-          {teamName(other)} must confirm this trade. Until then it stays pending
-          and the players are held.
+          {host ? "Recording the trade will immediately update both squads and purses."
+            : teamName(other) + " must confirm this trade. The players are held until then."}
         </small>
       )}
       <strong>What kind of trade?</strong>
@@ -892,10 +907,11 @@ function TradeForm({ team, trade }: { team: Franchise; trade?: TradeOffer }) {
             (!outgoing.length || outgoing.length !== give.length)) ||
           (mode !== 0 && cash <= 0)
         }
-        label="Send trade offer"
+        label={host ? "Record trade" : "Send trade offer"}
         onSave={() =>
           run({
             op: "offer",
+            ...(host ? { actingTeam:team.id } : {}),
             replace: trade?.id,
             team: partner,
             giveIds: outgoing.map((p) => p.id),
@@ -984,6 +1000,7 @@ function SignForm({ team, player }: { team: Franchise; player?: Player }) {
     if (!undo && !valid) return;
     return run({
       op: undo ? "remove" : "sign",
+      actingTeam:team.id,
       player: id,
       price,
       kind: ["retained", "direct", "extra"][kind],
@@ -1017,7 +1034,7 @@ function SignForm({ team, player }: { team: Franchise; player?: Player }) {
                       !!player &&
                       player.previousFranchiseId !== team.id)
               }
-              onClick={() => (trade ? show("trade") : changeKind(i))}
+              onClick={() => (trade ? show("trade", {team}) : changeKind(i))}
             >
               <span>{["🔒", "✍️", "💰", "🔄"][i]}</span>
               <strong>
@@ -1163,15 +1180,16 @@ function SignForm({ team, player }: { team: Franchise; player?: Player }) {
   );
 }
 export function RosterDialog({ popup }: { popup: Popup }) {
-  const { activeFranchise: team, role } = useAuction();
-  const { locked, room } = useDesk();
-  if (role !== "team_owner" || !team || locked) return null;
-  if (
-    popup.kind === "trade" &&
-    room.settings.allowTradesBeforeAuction !== false
-  )
+  const { activeFranchise, role, auctionStatus } = useAuction();
+  const { locked, room, active } = useDesk();
+  const host = role === "admin";
+  const team = host ? (popup.team ?? room.franchises[0]) : activeFranchise;
+  if ((!host && role !== "team_owner") || !team) return null;
+  const post = active && auctionStatus === "Completed";
+  if (popup.kind === "trade" && (post ? room.settings.allowTradesAfterAuction === true :
+      !locked && room.settings.allowTradesBeforeAuction !== false))
     return <TradeForm trade={popup.trade} team={team} />;
-  if (room.settings.signingsLocked || popup.team?.id !== team.id) return null;
+  if (locked || (!host && room.settings.signingsLocked) || popup.team?.id !== team.id) return null;
   if (popup.kind === "sign" && popup.team)
     return <SignForm team={popup.team} player={popup.player} />;
   return null;

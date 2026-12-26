@@ -28,6 +28,7 @@ function Guide(){
       <><button disabled={locked} onClick={()=>show("photos")}>Upload photos</button><button onClick={()=>changeTab("Players")}><Users/>See the players</button></>:
       <><button className="ad-btn ad-go" disabled={locked} onClick={()=>show("catalogue")}>Add from a player catalogue</button><button className="ad-btn" disabled={locked} onClick={()=>show("import")}>Import Excel or CSV</button></>,!!p.length],
     ["Pre-auction signings",(count?count+" signed":"None signed yet")+" · up to "+l.total+" per team · "+(s.signingsLocked?"locked for owners":"owners can add theirs"),<><button onClick={()=>changeTab("Pre-auction signings")}>View signings</button><button disabled={locked} onClick={()=>show("lock")}><LockKeyhole/>{s.signingsLocked?"Unlock":"Lock for owners"}</button></>],
+    ["Trades",[s.allowTradesBeforeAuction!==false?"Before auction":"",s.allowTradesAfterAuction?"After auction":""].filter(Boolean).join(" · ") || "Disabled",<button disabled={locked} onClick={()=>show("edit")}><PencilLine/>Trade windows</button>,false,true],
     ["Viewers","People who watch the auction live without bidding.",<button className="ad-btn" onClick={()=>activate("viewer")}><Eye/>Invite a viewer</button>,false,true],
     ["Start time",stamp(s.scheduledStartTime),<button onClick={()=>show("edit")}><PencilLine/>Change</button>,!!s.scheduledStartTime],
   ];
@@ -156,7 +157,7 @@ export function TeamDialogs({popup}:{popup:Popup}){
       <Actions label="Remove owner" onSave={remove} disabled={busy}/></ModalBox>;
   }
   if(kind!=="viewer" && kind!=="owner") return null;
-  const link=team?invites[team.id]:viewerLink(room.settings,location.origin);
+  const link=team?invites[team.id]:viewerLink(room.settings,location.origin,scoped);
   const issue=async(cancel=false)=>{
     if(!team)return;
     setBusy(true);notice("");setCopied(false);

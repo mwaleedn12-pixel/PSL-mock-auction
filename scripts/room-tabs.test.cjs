@@ -21,7 +21,7 @@ stub("@/components/AccountBar",{AccountBar:({children})=>children});
 stub("@/components/SurfaceMotion",{SurfaceMotion:()=>null});
 stub("@/components/HammerdownFrame",{usePreference:()=>[false,()=>{}],useMotionPreference:()=>({moving:false})});
 stub("@/components/AudioToggle",{AudioToggle:()=>null});
-stub("@/lib/supabase",{getSupabase:()=>null});
+stub("@/lib/supabase",{getSupabase:()=>null,DEFAULT_ROOM_ID:"psl12-main",multiRoomEnabled:false,scoped:false});
 const {newDraft}=require("@/app/admin/model");
 const room=newDraft({},"Test auction","");
 const [mine,other]=room.franchises;
@@ -59,9 +59,57 @@ const click=async text=>{
 const visit=async tab=>renderer.act(async()=>{location.hash="#"+tab;handlers.hashchange()});
 async function main(){
   await renderer.act(async()=>{tree=renderer.create(React.createElement(Auction))});
+  const links = href => tree.root.findAllByType("a").filter(a=>a.props.href===href);
+  for(const status of ["Paused","Live"]){
+    app.auctionStatus=status;
+    assert.equal(links("#dashboard").length,1);
+    await visit("dashboard");
+    assert.ok(tree.root.findByProps({"aria-label":"Owner dashboard"}));
+    assert.ok(links("#room").some(a=>a.props.className.includes("hd-membership")));
+    assert.doesNotMatch(JSON.stringify(tree.toJSON()),/Create auction|Auction settings|Super admin/);
+    await click("My teams");
+    assert.equal(links("#squad").length,1);
+    await click("Refresh Owner dashboard");
+    await visit("squad");
+    assert.equal(links("#dashboard").length,1);
+    await visit("room");
+  }
+  console.log("PASS live and paused owner dashboard, teams, refresh and return to room");
+  const db=require("@/lib/supabase");
+  const old={...db};
+  const second="12345678-1234-1234-1234-123456789abc";
+  const filters=[];
+  Object.assign(db,{multiRoomEnabled:true,DEFAULT_ROOM_ID:"psl12-main",getSupabase:()=>({
+    auth:{getSession:async()=>({data:{session:{user:{id:"owner"}}}})},
+    from(table){
+      return {
+        select(){return this;},
+        eq(key,value){filters.push([key,value]);return this;},
+        order:async()=>({data:[
+          {room_id:second,franchise_id:other.id},
+          {room_id:"archived",franchise_id:other.id}
+        ]}),
+        in:async()=>({data:[
+          {room_id:second,name:"Second auction",status:"Live"},
+          {room_id:"archived",name:"Old auction",deleted:"true"},
+          {room_id:"unrelated",name:"Private auction"}
+        ]})
+      };
+    }
+  })});
+  await visit("dashboard");
+  assert.deepEqual(filters,[["user_id","owner"],["role","team_owner"]]);
+  assert.equal(links("/auction?auction="+second+"#room").length,1);
+  assert.doesNotMatch(JSON.stringify(tree.toJSON()),/Old auction|Private auction/);
+  await click("My teams");
+  assert.equal(links("/auction?auction="+second+"#squad").length,1);
+  Object.assign(db,old);
+  await visit("room");
+  console.log("PASS owner memberships, room and squad links, deleted and unrelated auctions excluded");
   for(const [tab,title] of Object.entries({room:"Auction room",squad:"My squad",players:"All players",
       rules:"Rules",signings:"Pre-auction signings",trades:"Trades",teams:"My teams",results:"Standings so far",xi:"Playing XI"})){
     await visit(tab);
+    assert.equal(links("#dashboard").length,1,tab);
     const nav=tree.root.findByProps({"aria-label":"Auction room tabs"});
     if(tab==="room")assert.doesNotMatch(JSON.stringify(tree.toJSON()),/undefined s|NaN s/);
     const navButtons=nav.findAllByType("button");
@@ -159,7 +207,28 @@ async function main(){
   assert.deepEqual(picked,["A","B"]);
   await click("Start group");
   assert.deepEqual(picked.slice().sort(),["A","B"]);
+  const {RoomSettings}=require("@/app/auction/RoomPanels");
+  const {Room}=require("@/app/auction/Room");
+  let saved;
+  app.updateSettings=patch=>{saved=patch;};
+  app.settings={...app.settings,allowTradesAfterAuction:false,autoOpenNext:true,openingQueue:["B"]};
+  await mount(RoomSettings,{close(){}});
+  const post=()=>tree.root.findByProps({"aria-label":"Post-auction trades"});
+  assert.deepEqual(post().children,["No"]);
+  await click("Post-auction trades");
+  assert.deepEqual(post().children,["Yes"]);
+  await click("Save");
+  assert.equal(saved.allowTradesAfterAuction,true);
+  assert.ok(!("allowTradesBeforeAuction" in saved));
+  app.currentPlayer=group[0];
+  await mount(Room);
+  const stopButtons=()=>buttons().filter(b=>b.children.includes("Stop auto"));
+  assert.equal(stopButtons().length,1);
   app.settings={...app.settings,autoOpenNext:false};
+  await mount(Room);
+  assert.equal(stopButtons().length,0);
+  app.currentPlayer=null;
+  console.log("PASS live admin Stop auto visibility and post-auction Yes/No save");
   await mount(PlayerList,{mode:"Browse"});
   await click("Open");
   assert.deepEqual(picked,["A"]);

@@ -14,9 +14,11 @@ export const AudioToggle: React.FC<{compact?:boolean}> = ({compact}) => {
     const unlock = () => soundEngine.unlock();
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    window.addEventListener("click", unlock);
     return () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
+      window.removeEventListener("click", unlock);
     };
   }, []);
 
@@ -29,7 +31,7 @@ export const AudioToggle: React.FC<{compact?:boolean}> = ({compact}) => {
   const toggleVoice = () => {
     const next = !voiceOn;
     soundEngine.setVoiceEnabled(next);
-    if (next) soundEngine.speakAnnouncement("Voice announcer active");
+    if (next) soundEngine.unlock();
   };
 
   if (compact) return <>

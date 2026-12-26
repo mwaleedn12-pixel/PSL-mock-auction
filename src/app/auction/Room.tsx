@@ -1,4 +1,6 @@
 import {
+  Heart,
+  Eye,
   Sun,
   Moon,
   Maximize,
@@ -12,6 +14,7 @@ import {
   LayoutGrid,
   Play,
   RefreshCw,
+  Square,
   Tag,
   X,
   Zap,
@@ -129,7 +132,7 @@ export function PlayerList({
   const liveId=preparing ? undefined : currentPlayer?.id;
   const players=useMemo(()=>rawPlayers.filter(p=>visibleInAuction(p,liveId)),[rawPlayers,liveId]);
   const canOpen =
-    role === "admin" && auctionStatus === "Live" && !currentPlayer;
+    role === "admin" && auctionStatus === "Live" && (!currentPlayer || !["upcoming", "live"].includes(currentPlayer.status));
   const [filter, pick] = useState(["", "", "", ""]),
     [q, search] = useState(""),
     [view, setView] = useState(mode === "Change the queue" ? 1 : 0),
@@ -254,29 +257,28 @@ export function PlayerList({
       {manage && view === 1 ? (
         <>
           <div className="hd-run-summary">
-            <Faces players={queued} />
+            <Faces players={queued} max={8} />
             <b>{queued.length}</b>
             <div>
-              <strong>players queued</strong>
+              <strong>players in your queue</strong>
               <small>
                 {queued.length
-                  ? "Players open in sequence. New picks join the end."
-                  : "Use Change the queue to add players."}
+                  ? "Opened in your order · players you add join the run"
+                  : "Use Line up the queue to add players."}
               </small>
             </div>
           </div>
           <div className="hd-run-help">
             <small>
-              <Play /> {advance?"Open each player in order.":"Open the first player and hold the rest for manual opening."}
-              {" "}Each result stays on screen for {settings.openingDelaySeconds ?? 5} s.
-              {settings.playTeamAnthem !== false && (settings.openingDelaySeconds ?? 5) < 6 &&
-                franchises.some(f => hasClip(f.id)) && " A sale with music stays on screen for 6 s."}
+              <Play /> {advance
+                ? `The first player opens at once. After each sale or unsold player, the next opens by itself after ${settings.openingDelaySeconds ?? 5} s (Auction settings).`
+                : "The first player opens at once; the rest wait for manual opening."}
             </small>
             <small>
               <Gavel />{" "}
               {settings.autoCloseBidding === false
-                ? "You decide when to close each lot."
-                : "Bidding closes automatically at the end of the countdown."}
+                ? "Manual Sold/Unsold is on: you decide when to close each lot."
+                : "Automatic Sold/Unsold is on: each player closes by itself, so the category runs on its own."}
             </small>
           </div>
           <div className="ad-actions">
@@ -288,11 +290,154 @@ export function PlayerList({
               disabled={!queued.length || (!preparing && !canOpen)}
               onClick={preparing ? close : run}
             >
-              <Zap /> {preparing ? "Keep queue" : "Start custom queue"} (
-              {queued.length} players)
+              <Zap /> {preparing ? "Keep queue" : "Start the custom queue"} (
+              {queued.length} {queued.length === 1 ? "player" : "players"})
             </button>
           </div>
         </>
+      ) : manage ? (
+        (() => {
+          const priceMap = new Map<number, number>();
+          for (const item of pool) priceMap.set(item.basePrice, (priceMap.get(item.basePrice) ?? 0) + 1);
+          const prices = Array.from(priceMap.entries()).sort((a, b) => b[0] - a[0]);
+          const localLabel = local === "India" ? "Indian" : "Pakistani";
+          const filterLabels = [
+            filter[0] && (filter[0] === "Batsman" ? "Batters" : filter[0] === "Bowler" ? "Bowlers" : filter[0] === "All-Rounder" ? "All-rounders" : "Keepers"),
+            filter[1],
+            filter[2] === local ? localLabel : filter[2],
+            filter[3] === "Uncapped" ? "Uncapped only" : "",
+          ].filter(Boolean);
+          return (
+            <>
+              <div className="hd-cat-filters">
+                <div className="hd-cat-row">
+                  <small>ROLE</small>
+                  <div className="hd-cat-pills">
+                    <button
+                      aria-pressed={!filter[0]}
+                      onClick={() => pick([ "", filter[1], filter[2], filter[3] ])}
+                    >
+                      All <b>{pool.length}</b>
+                    </button>
+                    {roleList.map((r, i) => (
+                      <button
+                        key={r}
+                        aria-pressed={filter[0] === r}
+                        onClick={() => pick([ filter[0] === r ? "" : r, filter[1], filter[2], filter[3] ])}
+                      >
+                        {roles[r]} {["Batters", "Bowlers", "All-rounders", "Keepers"][i]}{" "}
+                        <b>{pool.filter((x) => x.primaryRole === r).length}</b>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="hd-cat-row">
+                  <small>BASE PRICE</small>
+                  <div className="hd-cat-pills">
+                    <button
+                      aria-pressed={!filter[1]}
+                      onClick={() => pick([ filter[0], "", filter[2], filter[3] ])}
+                    >
+                      Any <b>{pool.length}</b>
+                    </button>
+                    {prices.map(([price, count]) => {
+                      const label = money(price);
+                      return (
+                        <button
+                          key={price}
+                          aria-pressed={filter[1] === label}
+                          onClick={() => pick([ filter[0], filter[1] === label ? "" : label, filter[2], filter[3] ])}
+                        >
+                          {label} <b>{count}</b>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="hd-cat-row">
+                  <small>PLAYERS</small>
+                  <div className="hd-cat-pills">
+                    <button
+                      aria-pressed={!filter[2] && !filter[3]}
+                      onClick={() => pick([ filter[0], filter[1], "", "" ])}
+                    >
+                      Any <b>{pool.length}</b>
+                    </button>
+                    <button
+                      aria-pressed={filter[2] === "Overseas"}
+                      onClick={() => pick([ filter[0], filter[1], filter[2] === "Overseas" ? "" : "Overseas", filter[3] ])}
+                    >
+                      ✈ Overseas <b>{pool.filter((x) => x.isOverseas).length}</b>
+                    </button>
+                    <button
+                      aria-pressed={filter[2] === local}
+                      onClick={() => pick([ filter[0], filter[1], filter[2] === local ? "" : local, filter[3] ])}
+                    >
+                      {localLabel} <b>{pool.filter((x) => !x.isOverseas).length}</b>
+                    </button>
+                    <button
+                      aria-pressed={filter[3] === "Uncapped"}
+                      onClick={() => pick([ filter[0], filter[1], filter[2], filter[3] === "Uncapped" ? "" : "Uncapped" ])}
+                    >
+                      🌟 Uncapped only <b>{pool.filter((x) => x.isUncapped).length}</b>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="hd-run-summary">
+                <Faces players={matches} max={8} />
+                <b>{matches.length}</b>
+                <div>
+                  <strong>{matches.length === 1 ? "player matches" : "players match"}</strong>
+                  <small>{filterLabels.length ? filterLabels.join(" · ") : "Everyone"}</small>
+                </div>
+              </div>
+              <div className="hd-cat-row hd-cat-order">
+                <small>ORDER</small>
+                <div className="hd-cat-pills">
+                  {["🔄 Random", "📈 Highest base price first", "# A–Z"].map((o, i) => (
+                    <button
+                      key={i}
+                      aria-pressed={order === i}
+                      onClick={() => sort(i)}
+                    >
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="hd-run-help">
+                <small>
+                  <Play /> {advance
+                    ? `The first player opens at once. After each sale or unsold player, the next opens by itself after ${settings.openingDelaySeconds ?? 5} s (Auction settings).`
+                    : "The first player opens at once; the rest wait for manual opening."}
+                </small>
+                <small>
+                  <Gavel />{" "}
+                  {settings.autoCloseBidding === false
+                    ? "Manual Sold/Unsold is on: you decide when to close each lot."
+                    : "Automatic Sold/Unsold is on: each player closes by itself, so the category runs on its own."}
+                </small>
+              </div>
+              <div className="ad-actions">
+                <button className="ad-btn" onClick={close}>
+                  Cancel
+                </button>
+                <button
+                  className="ad-btn ad-go"
+                  disabled={(!canOpen && !preparing) || !matches.length}
+                  onClick={run}
+                >
+                  <Zap />{" "}
+                  {preparing
+                    ? "Save as custom queue"
+                    : "Start the " + (view === 2 ? "unsold round" : "category")}{" "}
+                  ({matches.length} {matches.length === 1 ? "player" : "players"})
+                </button>
+              </div>
+            </>
+          );
+        })()
       ) : (
         <>
           {editing && (
@@ -475,6 +620,17 @@ export function PlayerList({
           </div>
           {editing && (
             <div className="ad-actions">
+              {queue.length > 0 && (
+                <button
+                  className="ad-btn ad-danger"
+                  onClick={() => {
+                    write([]);
+                    close?.();
+                  }}
+                >
+                  <Square size={14} /> Stop &amp; clear queue
+                </button>
+              )}
               <button className="ad-btn ad-go" onClick={close}>
                 Done
               </button>
@@ -572,14 +728,17 @@ export function lineup(players: Player[], ids: string[] = []) {
   );
 }
 
-function Faces({ players }: { players: Player[] }) {
-  return players.length ? (
+function Faces({ players, max = 4 }: { players: Player[]; max?: number }) {
+  if (!players.length) return null;
+  const extra = players.length - max;
+  return (
     <span className="hd-run-faces">
-      {players.slice(0, 2).map((p) => (
+      {players.slice(0, max).map((p) => (
         <Photo key={p.id} p={p} />
       ))}
+      {extra > 0 && <b className="hd-faces-more">+{extra}</b>}
     </span>
-  ) : null;
+  );
 }
 
 function DecisionClock({ deadline }: { deadline?: number }) {
@@ -622,7 +781,7 @@ export function Room({
   const { notice, feedback } = useDesk();
   const liveId=["Live","Paused"].includes(status) ? p?.id : undefined;
   const players=useMemo(()=>rawPlayers.filter(x=>visibleInAuction(x,liveId)),[rawPlayers,liveId]);
-  const { present, people,ready,joined,sending,issue,toggleReady,visits } = useRoomPresence(
+  const { present, people,spectators,ready,joined,sending,issue,toggleReady,visits } = useRoomPresence(
     settings.id,
     role === "team_owner" ? mine?.id : undefined,
     role === "admin",
@@ -708,17 +867,32 @@ export function Room({
       notice("Unable to switch full screen. Check your browser permissions.");
     }
   };
-  const opened = (live || paused) && p && ["upcoming", "live"].includes(p.status);
+  const hasActiveLot = !!p && ["upcoming", "live"].includes(p.status);
+  const opened = (live || paused) && hasActiveLot;
+  const wish = mine && opened ? app.watchlists.find(item =>
+    item.franchiseId === mine.id && item.playerId === p.id) : undefined;
   const queued = useMemo(()=>lineup(
     available,
     p && !lobby ? settings.openingQueue : settings.customQueue,
   ),[available,p,lobby,settings.openingQueue,settings.customQueue]);
+  const [stopping, setStopping] = useState(false);
+  const stopQueue = async () => {
+    setStopping(true);
+    try {
+      const problem = await app.stopAutoRun();
+      notice(problem || "Auto-opening stopped. Resume from Custom queue when ready.");
+    } catch {
+      notice("Unable to confirm the stop. Refresh the room and retry.");
+    } finally {
+      setStopping(false);
+    }
+  };
   const editQueue = (
     <button
       className="ad-btn hd-edit-queue"
       onClick={() => dialog("Change the queue")}
     >
-      <Tag /> Change the queue ({queued.length})
+      <Tag /> {queued.length ? `Change the queue (${queued.length})` : "Line up the queue"}
     </button>
   );
   const rail = (teams: Franchise[]) => (
@@ -794,6 +968,9 @@ export function Room({
         <span role="alert">{feedback}</span> ×
       </button>}
       <header className="hd-scorebar">
+        {(admin || mine) && <a className="ad-btn hd-room-home" href={admin ? "/admin" : "#dashboard"}>
+          <LayoutGrid/> Dashboard
+        </a>}
         <div className="hd-room-row">
           <h2 className="ad-grow hd-room-name">
             <img src={leagueLogo(settings)} alt={settings.season} />
@@ -814,8 +991,9 @@ export function Room({
             </span>
             <span title={online + " teams online"}>
               <Users />
-              {people} {people === 1 ? "person" : "people"} in the room
+              {people} in room
             </span>
+            {(admin || mine) && <span className="hd-viewers" title="Spectators in this room"><Eye/> {spectators} watching</span>}
             {!lobby && (
               <Badge>
                 {settings.autoCloseBidding === false
@@ -855,12 +1033,11 @@ export function Room({
               <Maximize />
               <span className="sr-only">Full screen</span>
             </button>
-            <a
-              className="ad-btn"
-              href={admin ? setupUrl : mine ? "#squad" : "/"}
-            >
-              <X /> Exit room
-            </a>
+            {!mine && (
+              <a className="ad-btn" href={admin ? setupUrl : "/"}>
+                <X /> Exit room
+              </a>
+            )}
           </div>
         </div>
         {mine && live && <PauseRequests/>}
@@ -898,11 +1075,23 @@ export function Room({
                 </button>
                 <button
                   className="ad-btn"
-                  disabled={!!p}
+                  disabled={hasActiveLot}
                   onClick={() => dialog("Finish auction")}
                 >
                   Finish auction
                 </button>
+                {hasActiveLot && queued.length > 0 && settings.autoOpenNext !== false && (
+                  <button
+                    type="button"
+                    className="ad-btn ad-danger"
+                    disabled={stopping || !!app.rtmState?.active}
+                    title={app.rtmState?.active ? "Wait for the RTM decision" :
+                      "Finish this player and hold the rest in Custom queue"}
+                    onClick={stopQueue}
+                  >
+                    <Square size={14} /> {stopping ? "Stopping…" : "Stop auto"} ({queued.length})
+                  </button>
+                )}
               </>
             )}
             {(live || paused) && last && (
@@ -978,15 +1167,20 @@ export function Room({
                 )}
                 <span>{available.length} remaining</span>
                 <span className="ad-grow" />
-                {admin
-                  ? editQueue
-                  : (settings.openingQueue?.length || 0) + " queued"}
+                {admin ? (
+                  editQueue
+                ) : (
+                  (settings.openingQueue?.length || 0) + " queued"
+                )}
               </div>
               <div className="duel">
                 <div className="hd-lot" style={playerColors(p)}>
                   <Photo p={p} />
                   <div>
                     <h1>{p.name}</h1>
+                    {wish && <span className="hd-wish-live"><Heart fill="currentColor" size={16}/>
+                      Wishlist{wish.maxIntendedBid ? " · Target " + money(wish.maxIntendedBid) : ""}
+                    </span>}
                     <div className="ad-wrap">
                       <Badge>
                         {roles[p.primaryRole]} {p.primaryRole}
@@ -1031,7 +1225,7 @@ export function Room({
                 style={leader ? colors(leader) : undefined}
               >
                 <div className="ad-wrap">
-                  <strong className="ad-grow" role="status">
+                  <strong className="ad-grow" role="status" data-call={call || undefined}>
                     {app.isTimerRunning
                       ? call || "BIDDING TIME"
                       : paused
@@ -1057,7 +1251,7 @@ export function Room({
               {admin && !app.rtmState?.active && (
                 <div className="ad-wrap">
                   {live && !app.isTimerRunning && !app.rtmState && (
-                    <button className="ad-btn" onClick={app.resumeAuction}>
+                    <button className="ad-btn" onClick={app.reopenBidding}>
                       Reopen bidding
                     </button>
                   )}
@@ -1134,11 +1328,11 @@ export function Room({
             </>
           ) : !lobby && status !== "Completed" ? (
             <div className="wait-copy hd-next-block">
-              <small>{paused ? "AUCTION PAUSED" : "LIVE AUCTION"}</small>
-              <h1>Next player coming up</h1>
+              <small>{paused ? "AUCTION PAUSED" : "ON THE BLOCK"}</small>
+              <h1>WAITING FOR THE NEXT PLAYER</h1>
               <p>
                 {admin
-                  ? "Choose a group, start your queue or open one player."
+                  ? "Start a category from Player openings, or open a player yourself."
                   : "The auctioneer will open the next player shortly."}
               </p>
               <div className="ad-wrap hd-counts">
@@ -1157,14 +1351,14 @@ export function Room({
                 <>
                   <div className="ad-wrap">
                     <button
-                      disabled={!live || !!p}
+                      disabled={!live || hasActiveLot}
                       className="ad-btn ad-go"
                       onClick={() => dialog("Manage player openings")}
                     >
                       <Zap /> Player openings
                     </button>
                     <button
-                      disabled={!live || !!p}
+                      disabled={!live || hasActiveLot}
                       className="ad-btn"
                       onClick={() => dialog("Open a player")}
                     >
@@ -1172,6 +1366,36 @@ export function Room({
                     </button>
                   </div>
                   {editQueue}
+                  {last && (
+                    <div className="hd-last-result">
+                      <span className="hd-last-tick">✓</span>
+                      <span>
+                        {last.type === "sold" ? (
+                          <>
+                            Last sale: <strong>{last.playerName}</strong> to{" "}
+                            <strong>{last.franchiseName}</strong> for{" "}
+                            {money(last.amount || 0)}
+                          </>
+                        ) : (
+                          <>
+                            Last result: <strong>{last.playerName}</strong> went unsold
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="hd-undo-link"
+                        disabled={
+                          app.isTimerRunning ||
+                          (!!app.currentBids.length && p?.status !== "sold") ||
+                          !!app.rtmState
+                        }
+                        onClick={() => dialog("Undo")}
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  )}
                   {!!queued.length && (
                     <div className="hd-next-strip">
                       <small>UP NEXT</small>

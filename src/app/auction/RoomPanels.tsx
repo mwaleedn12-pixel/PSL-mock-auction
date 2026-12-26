@@ -1,6 +1,6 @@
 import { clipCountFor, hasClip } from "@/lib/anthem";
 import { useEffect, useState } from "react";
-import { Check, Gavel, Trophy } from "lucide-react";
+import { ArrowRightLeft, Check, Gavel, Trophy } from "lucide-react";
 import { useAuction } from "@/context/AuctionContext";
 import type { Franchise } from "@/types/auction";
 import {
@@ -157,17 +157,19 @@ export function RoomSettings({ close }: { close: () => void }) {
   const [advance, setAdvance] = useState(settings.autoOpenNext !== false);
   const [allOut, setAllOut] = useState(!!settings.autoSellOnAllOut);
   const [music, setMusic] = useState(settings.playTeamAnthem !== false);
+  const [postTrades, setPostTrades] = useState(!!settings.allowTradesAfterAuction);
   const [delay, setDelay] = useState(settings.openingDelaySeconds ?? 5);
   const [seconds, change] = useState(settings.defaultTimerSeconds || 30);
-  const toggle = (label:string,enabled: boolean, set: (value: boolean) => void) => (
+  const toggle = (label:string,enabled: boolean, set: (value: boolean) => void, yesNo = false) => (
     <button
+      type="button"
       className="ad-btn"
       role="switch"
       aria-label={label}
       aria-checked={enabled}
       onClick={() => set(!enabled)}
     >
-      {enabled ? "On" : "Off"}
+      {yesNo ? (enabled ? "Yes" : "No") : (enabled ? "On" : "Off")}
     </button>
   );
   return (
@@ -236,6 +238,18 @@ export function RoomSettings({ close }: { close: () => void }) {
         </div>
         {toggle("Team anthem",music, setMusic)}
       </section>
+      <section className="ad-inset ad-wrap hd-auto">
+        <ArrowRightLeft />
+        <div className="ad-grow">
+          <strong>Post-auction trades</strong>
+          <small>
+            {postTrades
+              ? "Teams can trade players after the auction finishes."
+              : "Post-auction trades are disabled."}
+          </small>
+        </div>
+        {toggle("Post-auction trades", postTrades, setPostTrades, true)}
+      </section>
       <div className="ad-actions">
         <button className="ad-btn" onClick={close}>
           Cancel
@@ -251,6 +265,7 @@ export function RoomSettings({ close }: { close: () => void }) {
               autoCloseBidding: auto,
               autoSellOnAllOut: allOut,
               playTeamAnthem: music,
+              allowTradesAfterAuction: postTrades,
             });
             close();
           }}

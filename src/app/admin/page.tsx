@@ -9,7 +9,7 @@ import { useAuction, type AuctionSetup } from "@/context/AuctionContext";
 import type { AdminUser, Franchise } from "@/types/auction";
 import { baseline, platformCatalogue, ruleDefaults, SUPPORT, visibleInAuction } from "@/lib/platform";
 import { trackAuctions } from "./Overview";
-import { DEFAULT_ROOM_ID, scoped, getSupabase, visitRoom } from "@/lib/supabase";
+import { DEFAULT_ROOM_ID, scoped, multiRoomEnabled, getSupabase, visitRoom } from "@/lib/supabase";
 import { Platform, platformRequest, type PlatformData } from "./Platform";
 import { useDesk, DeskContext, drafts, invalidSetup, newDraft, rebalance, stamp, tabs, teams, type Popup, type Tab } from "./model";
 import { Actions, Badge, ModalBox, PanelTitle, Stack } from "./ui";
@@ -63,8 +63,12 @@ function PresetStats({ipl=false}:{ipl?:boolean}){
   return <span className="ad-wrap ad-preset-stats">{(ipl?[iplPlayers.length+" players","8 base prices","10 teams","INR 125 Cr","Squad 18–25"]:[(v.prefill?desk.catalogue?.length || 0:0)+" players","4 base prices","0 signings","Budget PKR "+v.purse+" Cr","Squad "+v.minimum+"–"+v.maximum]).map(s=><Badge key={s}>{s}</Badge>)}</span>;
 }
 
-function EditAuction({room,save,remove,ipl}:{ipl:boolean;room?:AuctionSetup;save:(name:string,start:string)=>void;remove?:()=>void}){
+function EditAuction({room,save,remove,ipl}:{ipl:boolean;room?:AuctionSetup;save:(name:string,start:string,before:boolean,after:boolean)=>void;remove?:()=>void}){
   const [name,setName]=useState(room?.settings.name || (ipl?"TATA IPL 2027 Auction":"HBL PSL 2027 Auction"));
+  const {defaults, locked}=useDesk();
+  const [before,setBefore]=useState(room?.settings.allowTradesBeforeAuction ?? defaults?.before ?? true);
+  const [after,setAfter]=useState(room?.settings.allowTradesAfterAuction ?? defaults?.after ?? true);
+  const [trading,setTrading]=useState(before || after);
   const last=room?.settings.scheduledStartTime;
   const local=last && Number.isFinite(Date.parse(last)) ? new Date(Date.parse(last)+5*3600000).toISOString() : "";
   const [date,setDate]=useState(local.slice(0,10));
@@ -88,7 +92,17 @@ function EditAuction({room,save,remove,ipl}:{ipl:boolean;room?:AuctionSetup;save
       {(date||time) && <button className="ad-btn" onClick={()=>{setDate("");setTime("")}}>Clear</button>}
     </div>
     <small>{start?stamp(start):"You can change this later."} <Badge>Asia/Karachi</Badge></small>
-    <Actions label={room?"Save changes":"Create auction"} disabled={name.trim().length<3 || !start || !Number.isFinite(Date.parse(start))} onSave={()=>save(name.trim(),start)}>
+    <fieldset className="hd-trade-window">
+      {!(!!room && locked) && (
+        <label><input type="checkbox" checked={trading} onChange={e=>setTrading(e.target.checked)}/> Allow trades</label>
+      )}
+      {(trading || (!!room && locked)) && <div className="ad-wrap">
+        <label><input type="checkbox" disabled={!!room && locked} checked={before} onChange={e=>setBefore(e.target.checked)}/> Pre-auction trades</label>
+        <label><input type="checkbox" checked={after} onChange={e=>setAfter(e.target.checked)}/> Post-auction trades</label>
+        {!(!!room && locked) && !before && !after && <small>Select at least one trade window.</small>}
+      </div>}
+    </fieldset>
+    <Actions label={room?"Save changes":"Create auction"} disabled={(!(!!room && locked) && trading && !before && !after) || name.trim().length<3 || !start || !Number.isFinite(Date.parse(start))} onSave={()=>save(name.trim(),start,trading && before,(!!room && locked) ? after : trading && after)}>
       {remove && <button className="ad-btn ad-danger" onClick={remove}><Trash2/>Delete auction</button>}
     </Actions>
   </ModalBox>;
@@ -98,7 +112,7 @@ export default function AdminPage(){
   const {adminUser,authReady,role}=useAuction();
   const router=useRouter();
   useEffect(()=>{
-    if(authReady && (!adminUser || role!=="admin")) router.replace(role==="team_owner"?"/auction#squad":"/");
+    if(authReady && (!adminUser || role!=="admin")) router.replace(role==="team_owner"?"/auction#dashboard":"/");
   },[authReady,adminUser,role,router]);
   if(!authReady || !adminUser || role!=="admin") return null;
   return <Workspace key={adminUser.id} user={adminUser}/>;
@@ -123,7 +137,7 @@ function Workspace({user}:{user:AdminUser}){
   const [saved,setSaved]=useState<AuctionSetup[]>([]);
   const [hosted,setHosted]=useState<{id:string;name:string;status:string}[]>([]);
   async function listHosted(){
-    if(!scoped)return;
+    if(!multiRoomEnabled)return;
     const {data,error}=await getSupabase()!.from("hd_rooms").select("room_id,name:state->settings->>name,status:state->>auctionStatus").eq("host_id",user.id);
     if(error){notice(error.message);return}
     setHosted(data.map(row=>({id:row.room_id,name:row.name,status:row.status})));
@@ -161,7 +175,7 @@ function Workspace({user}:{user:AdminUser}){
   };
   const refreshDesk=async()=>{
     if(busy)throw Error("Wait for your changes to save.");
-    if(scoped)await listHosted();
+    if(multiRoomEnabled)await listHosted();
     if((!selected || active) && (!scoped || DEFAULT_ROOM_ID))await app.refreshAuction();
     if(!selected || !active)setSaved(await drafts(user.id));
   };
@@ -176,7 +190,11 @@ function Workspace({user}:{user:AdminUser}){
     if(busy) return;
     if(locked && (changes.settings?.signingsLocked!==undefined && changes.settings.signingsLocked!==room.settings.signingsLocked || changes.settings?.allowTradesBeforeAuction!==undefined && changes.settings.allowTradesBeforeAuction!==room.settings.allowTradesBeforeAuction)) return notice("The auction has started.");
     const updated={...room,...changes};
-    if(changes.players && !locked)updated.players=applyHistory(changes.players,updated.settings);
+    if (changes.players && (popup?.kind === "sign" || popup?.kind === "trade")) {
+      // Preserve the complete catalogue and ordering when editing a filtered draft.
+      const edits = new Map(changes.players.map(p=>[p.id,p]));
+      updated.players = room.players.map(p=>edits.get(p.id) ?? p);
+    } else if(changes.players && !locked)updated.players=applyHistory(changes.players,updated.settings);
     const result=locked ? updated : rebalance(room,updated);
     const error=!locked && invalidSetup(result);
     if(error){notice(error);return}
@@ -185,19 +203,20 @@ function Workspace({user}:{user:AdminUser}){
     if(!keepOpen) close();
     else notice("");
   };
-  const edit=async (name:string,scheduledStartTime:string)=>{
+  const edit=async (name:string,scheduledStartTime:string,allowTradesBeforeAuction:boolean,allowTradesAfterAuction:boolean)=>{
+    const windows={allowTradesBeforeAuction,allowTradesAfterAuction};
     if(!scheduledStartTime || !Number.isFinite(Date.parse(scheduledStartTime)))return notice("Select the date and time.");
     if(all.some(r=>r.settings.id!==selected?.settings.id && r.settings.name.toLowerCase()===name.toLowerCase())) return notice("Choose a different auction name.");
-    if(selected) return save({settings:{...room.settings,name,scheduledStartTime}});
+    if(selected) return save({settings:{...room.settings,name,scheduledStartTime,...(locked?{allowTradesAfterAuction}:windows)}});
     if(ipl)return notice("IPL auctions are coming soon.");
     if(!platform && !platformIssue)return notice("Loading platform defaults. Please try again in a moment.");
     const seed=newDraft(shared.settings,name,scheduledStartTime);
-    const settings={...seed.settings,...ruleDefaults(defaults)};
+    const settings={...seed.settings,...ruleDefaults(defaults),...windows};
     const players=defaults.prefill?applyHistory(catalogue,settings):[];
     const draft=rebalance({...seed,franchises:[]},{...seed,settings,players});
     const error=invalidSetup(draft);
     if(error)return notice(error);
-    if(scoped){
+    if(multiRoomEnabled){
       setBusy(true);
       const {error:problem}=await getSupabase()!.rpc("hd_create",{p_state:{...draft,auctionStatus:"Ready",
         currentPlayerIndex:-1,currentBids:[],eventLogs:[],franchiseStatuses:{},messages:[],watchlists:[],
@@ -229,7 +248,7 @@ function Workspace({user}:{user:AdminUser}){
   };
   const publish=async ()=>{
     if(running || busy) return;
-    if(scoped){
+    if(multiRoomEnabled){
       setBusy(true);
       const {error}=await getSupabase()!.rpc("hd_create",{p_state:{...deskRoom,
         franchises:room.franchises.map(t=>({...t,isClaimed:false,ownerName:"",claimedByUserId:undefined})),
@@ -282,6 +301,7 @@ function Workspace({user}:{user:AdminUser}){
             <div className="ad-empty ad-line"><Shield/>No teams yet. When a league invites you to own a team, it appears here.</div>}
         </> : <>
           <PanelTitle title="Auctions" count={all.length+hosted.filter(h=>h.id!==DEFAULT_ROOM_ID).length}><TabRefresh label="My auctions" reload={refreshDesk} disabled={busy}/><button className="ad-btn ad-go" onClick={()=>navigate("create")}><Plus/>Create auction</button></PanelTitle>
+          {scoped && <a className="ad-btn ad-back" href="/admin?legacy=1">Open original auction dashboard <ArrowRight/></a>}
           {hosted.filter(h=>h.id!==DEFAULT_ROOM_ID).map(h=><button key={h.id} className="ad-auction ad-green ad-line" onClick={()=>visitRoom(h.id)}>
             <Gavel/><strong className="ad-grow">{h.name}</strong><Badge>{h.status}</Badge><ArrowRight/>
           </button>)}

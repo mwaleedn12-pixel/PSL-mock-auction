@@ -75,7 +75,9 @@ export function tradePool(
   team: Franchise,
   settings: AuctionSettings,
   held: Set<string>,
+  post = false,
 ) {
+  if (post) return roster(players,team).map(p=>({p,reason:held.has(p.id) ? "In a pending trade" : ""}));
   const candidates = players
     .filter(
       (p) =>
@@ -232,6 +234,7 @@ export function previewDeal(
   incoming: Player[],
   cash: number,
   settings: AuctionSettings,
+  post = false,
 ) {
   const before = roster(players, team);
   const after = before.filter((p) => !out.includes(p)).concat(incoming);
@@ -251,7 +254,8 @@ export function previewDeal(
   const invalid =
     left < 0 ||
     retained(after) > l.retained ||
-    after.length > Math.min(l.total, settings.maxSquadSize) ||
+    after.length > (post ? settings.maxSquadSize : Math.min(l.total, settings.maxSquadSize)) ||
+    (post && after.length < Math.min(before.length,settings.minSquadSize)) ||
     after.filter((p) => p.isOverseas).length > l.max ||
     after.filter(paid).length > l.direct - l.extra ||
     after.filter((p) => p.additionalSigning).length > l.extra;

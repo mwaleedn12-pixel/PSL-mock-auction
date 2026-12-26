@@ -8,28 +8,15 @@ import { Crest, Photo } from "@/app/admin/ui";
 
 import { hasClip, warmHook, playHook } from "@/lib/anthem";
 
-export function AuctionAnnouncementOverlay() {
-  const {
-    announcementOverlay: lot,
-    authenticatedFranchiseId,
-    settings,
-    highestBid,
-  } = useAuction();
+// Keep playback mounted across tab changes, even if the host checks squads mid-sale.
+export function SaleAudio() {
+  const { announcementOverlay:lot, highestBid, settings } = useAuction();
+  const team = lot?.franchise;
   const audio = useSyncExternalStore(
     soundEngine.subscribe,
     () => soundEngine.isEnabled(),
     () => false,
   );
-  const [expired, setExpired] = useState<string>();
-  useEffect(() => {
-    if (!lot?.expiresAt) return;
-    const handle = setTimeout(
-      () => setExpired(lot.id),
-      Math.max(0, lot.expiresAt - Date.now()),
-    );
-    return () => clearTimeout(handle);
-  }, [lot]);
-  const team = lot?.franchise;
   const enabled = settings.playTeamAnthem !== false && audio;
   const leader = highestBid?.franchiseId;
   useEffect(() => {
@@ -42,6 +29,25 @@ export function AuctionAnnouncementOverlay() {
     soundEngine.unlock();
     return playHook(soundEngine.audioContext(), clip, lot.expiresAt, false, lot.anthemClip, lot.startedAt);
   }, [clip, lot?.id, lot?.expiresAt, lot?.anthemClip, lot?.startedAt]);
+  return null;
+}
+
+export function AuctionAnnouncementOverlay() {
+  const {
+    announcementOverlay: lot,
+    authenticatedFranchiseId,
+    settings,
+  } = useAuction();
+  const [expired, setExpired] = useState<string>();
+  useEffect(() => {
+    if (!lot?.expiresAt) return;
+    const handle = setTimeout(
+      () => setExpired(lot.id),
+      Math.max(0, lot.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(handle);
+  }, [lot]);
+  const team = lot?.franchise;
   if (
     !lot ||
     (expired && expired === lot.id) ||

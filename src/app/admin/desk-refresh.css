@@ -247,7 +247,126 @@
 }
 .hd-run-faces {
   display: flex;
+  align-items: center;
   margin-left: auto;
+}
+.hd-faces-more {
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 44px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: 10px;
+  border: 2px solid var(--surface);
+  background: color-mix(in srgb, var(--lime) 18%, var(--surface));
+  color: var(--lime);
+  font: 700 13px "HD Barlow", sans-serif;
+}
+.hd-run-summary .hd-faces-more {
+  height: 62px;
+  min-width: 48px;
+  font-size: 15px;
+}
+.hd-cat-filters {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 6px;
+}
+.hd-cat-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.hd-cat-row > small {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.hd-cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hd-cat-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: var(--soft);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hd-cat-pills button b {
+  font: 700 12px "HD Barlow", sans-serif;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffffff14;
+}
+.hd-cat-pills button[aria-pressed="true"] {
+  border-color: var(--lime);
+  background: color-mix(in srgb, var(--lime) 16%, var(--surface));
+  color: #f4ffe0;
+}
+.hd-cat-order {
+  margin: 8px 0 2px;
+}
+.hd-cat-order .hd-cat-pills {
+  background: var(--soft);
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  padding: 5px;
+  width: fit-content;
+}
+.hd-cat-order .hd-cat-pills button {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 10px;
+}
+.hd-cat-order .hd-cat-pills button[aria-pressed="true"] {
+  background: var(--lime);
+  color: #162201;
+}
+.hd-last-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.hd-last-tick {
+  color: var(--lime);
+  font-weight: 800;
+}
+.hd-last-result strong {
+  color: #f4ffe0;
+}
+.hd-undo-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--lime);
+  text-decoration: underline;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hd-undo-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 630px) {
+  .hd-cat-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 .hd-run-faces .ad-face {
   border: 2px solid var(--surface);

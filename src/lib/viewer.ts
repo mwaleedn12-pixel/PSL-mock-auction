@@ -2,8 +2,8 @@ import type { AuctionSettings } from "@/types/auction";
 
 type Room = Pick<AuctionSettings, "id" | "roomCode" | "deleted">;
 
-export function viewerLink(room: Room, origin: string) {
-  return origin + "/auction?" + new URLSearchParams({ role: "spectator", auction: room.id });
+export function viewerLink(room: Room, origin: string, isolated = false) {
+  return origin + "/auction?" + new URLSearchParams({ role: "spectator", auction: room.id, ...(isolated ? { rooms:"1" } : {}) });
 }
 
 export function matchesViewerLink(input: string, room: Room, origin: string) {

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Radio, Link2 } from "lucide-react";
 import { HammerdownFrame } from "@/components/HammerdownFrame";
 import { matchesViewerInvite, viewerLink } from "@/lib/viewer";
-import { scoped, getSupabase } from "@/lib/supabase";
+import { multiRoomEnabled, scoped, getSupabase } from "@/lib/supabase";
 import type { AuctionSettings } from "@/types/auction";
 
 export function ViewerEntry({ settings, issue }: { settings: AuctionSettings; issue?: string }) {
@@ -18,7 +18,7 @@ export function ViewerEntry({ settings, issue }: { settings: AuctionSettings; is
         <form onSubmit={async event => {
           event.preventDefault();
           const value = String(new FormData(event.currentTarget).get("invite")).trim();
-          if(scoped){
+          if(multiRoomEnabled && (scoped || !matchesViewerInvite(value,settings,location.origin))){
             let id="";
             try{
               const url=new URL(value);
@@ -29,7 +29,7 @@ export function ViewerEntry({ settings, issue }: { settings: AuctionSettings; is
               id=result?.data||"";
             }
             if(!/^[a-f0-9-]{36}$/i.test(id))return setError("Check the auction code or viewer link.");
-            location.replace(viewerLink({id,roomCode:""},location.origin));return;
+            location.replace(viewerLink({id,roomCode:""},location.origin,true));return;
           }
           if (!matchesViewerInvite(value, settings, location.origin)) {
             setError("That invitation doesn’t match the active auction. Check the link or code.");

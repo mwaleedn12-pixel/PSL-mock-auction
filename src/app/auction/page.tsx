@@ -5,9 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { visibleInAuction } from "@/lib/platform";
 import Link from "next/link";
 import {
-  ArrowLeft,
   Plus,
   Gavel,
+  LayoutGrid,
   ChevronRight,
   Timer,
   Shield,
@@ -39,6 +39,7 @@ import { Badge, Crest, PanelTitle, Photo } from "../admin/ui";
 import { DownloadMenu, Rosters, RosterDialog, Trades } from "../admin/Rosters";
 import { Rules, RulesDialog } from "../admin/Rules";
 import { PlayerList, Room } from "./Room";
+import { SaleAudio } from "@/components/AuctionAnnouncementOverlay";
 import { RtmModal } from "@/components/RtmModal";
 import { AccountBar } from "@/components/AccountBar";
 import { SurfaceMotion } from "@/components/SurfaceMotion";
@@ -52,6 +53,7 @@ import "./room.css";
 import "../admin/desk-refresh.css";
 import { currency, leagueLogo } from "@/data/ipl";
 import { ViewerEntry } from "./ViewerEntry";
+import { OwnerDashboard } from "./OwnerDashboard";
 import { matchesViewerLink } from "@/lib/viewer";
 import { hasCompleteSquad, leagueMoney, roleList } from "../admin/model";
 
@@ -96,7 +98,9 @@ export default function Auction() {
   const [requestedTab, setTab] = useState("room"),
     [feedback, notice] = useState("");
   const xiReady = role !== "admin" || auctionStatus==="Completed" || hasCompleteSquad(room);
-  const tab = requestedTab==="xi" && !xiReady ? "squad" : requestedTab;
+  const dashboard = requestedTab === "dashboard" && role === "team_owner" && !!mine;
+  const tab = requestedTab === "dashboard" && !dashboard ? "room" :
+    requestedTab==="xi" && !xiReady ? "squad" : requestedTab;
   const [popup, setPopup] = useState<Popup | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const [xiRevision,refreshXI]=useState(0);
@@ -118,7 +122,7 @@ export default function Auction() {
   useEffect(() => {
     const sync = () => {
       const key = location.hash.slice(1);
-      setTab(Object.hasOwn(tabs, key) ? key : "room");
+      setTab(key === "dashboard" || Object.hasOwn(tabs, key) ? key : "room");
       window.scrollTo(0,0);
       notice("");
       setPopup(null);
@@ -158,7 +162,6 @@ export default function Auction() {
       </main>
     );
   const admin = role === "admin";
-  const home = admin ? "/admin#" + settings.id : mine ? "/auction#teams" : "/";
   const compact = tab === "room";
   if (role==="spectator" && (typeof window==="undefined" || !matchesViewerLink(location.href,settings,location.origin)))
     return <ViewerEntry settings={settings} issue={app.roomIssue || undefined}/>;
@@ -217,6 +220,7 @@ export default function Auction() {
       data-motion={moving ? "on" : "off"}
     >
       <SurfaceMotion />
+      <SaleAudio/>
       <DeskContext.Provider
         value={{
           room,
@@ -247,18 +251,17 @@ export default function Auction() {
         <main className={compact ? "arena-wide" : "ad-main"}>
           {!compact && (
             <AccountBar room>
-              <a href="#room" className="ad-btn hp-back"><ArrowLeft/> Back to room</a>
+              {dashboard && <a href="#room" className="ad-btn"><Gavel/> Auction room</a>}
               <span className="ad-grow" />
-              <Badge>{locked ? auctionStatus : "Lobby"}</Badge>
-              <Badge>
-                {app.roomIssue
-                  ? "Local only"
-                  : app.isCloudConnected
-                    ? "Connected"
-                    : "Connecting…"}
-              </Badge>
+              <span className="hd-indicator" data-lit={auctionStatus === "Live"}>{locked ? auctionStatus : "Lobby"}</span>
+              <span className="hd-indicator" data-lit={app.isCloudConnected && !app.roomIssue}>
+                {app.roomIssue ? "Local only" : app.isCloudConnected ? "Connected" : "Connecting…"}
+              </span>
+              {role === "team_owner" && mine && !dashboard && (
+                <a href="#dashboard" className="ad-btn"><LayoutGrid/> Dashboard</a>
+              )}
               {admin && (
-                <Link href={home} className="ad-btn">
+                <Link href="/admin" className="ad-btn"><LayoutGrid/>
                   Dashboard
                 </Link>
               )}
@@ -270,7 +273,7 @@ export default function Auction() {
               <button onClick={() => location.reload()}>Retry</button>
             </p>
           )}
-          {mine && !compact && !liveRoom && (
+          {mine && !compact && !liveRoom && !dashboard && (
             <section
               className="ad-banner ad-themed ad-wrap hd-owner-banner"
               style={colors(mine)}
@@ -309,11 +312,13 @@ export default function Auction() {
               {pending} {pending === 1 ? "trade" : "trades"} awaiting your response · Review →
             </a>
           )}
-          {!compact && navigation}
+          {!compact && !dashboard && navigation}
           {!compact && admin && <PauseRequests/>}
           {!compact && <OwnerAlert/>}
           <section key={tab} className="ad-panel">
-            {tab === "results" ? (
+            {dashboard && mine ? (
+              <OwnerDashboard team={mine}/>
+            ) : tab === "results" ? (
               <Standings />
             ) : tab === "players" ? (
               <PlayerList />

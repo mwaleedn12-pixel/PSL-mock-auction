@@ -1,6 +1,8 @@
 # Hammerdown isolated auction rehearsal
 
-This is an opt-in environment for new auctions. The default build continues using the existing shared room. No existing auction, owner seat, invitation or bid is migrated by this script. Finish any active auction before switching environments.
+The Hammerdown project with the installed room schema uses isolated rooms for newly created auctions. Other installations opt in with `NEXT_PUBLIC_ISOLATED_ROOMS=true`. No existing auction, owner seat, invitation or bid is migrated by this script. Never run this installation twice on the same database.
+
+Existing viewer links and owner invitations use the original room. New viewer links include `rooms=1` and an auction ID. Owners enter with a room-specific invitation. To switch back to the original auction dashboard, use `/admin?legacy=1`. Run `node scripts/room-routing.test.cjs` to check both sets of links.
 
 ## Install in a disposable staging project
 
@@ -33,4 +35,10 @@ Before a production rollout, check email verification and recovery on staging, S
 
 ## Rollback
 
-Stop staging traffic, unset the flag and rebuild the previous frontend against its original environment. Run `supabase/staging/rollback.sql` on staging to unschedule the clock and revoke client access while retaining the tables. Rehearse restoration from backup before rollout. Reapplying the creation script over existing tables will fail.
+Stop staging traffic, set `NEXT_PUBLIC_ISOLATED_ROOMS=false` and rebuild the frontend. Run `supabase/staging/rollback.sql` on staging to unschedule the clock and revoke client access while retaining the tables. Rehearse restoration from backup before rollout. Reapplying the creation script over existing tables will fail.
+
+## Recovery and monitoring
+
+The recovery migration requires the tables above and pg_cron. Test with `node scripts/ops.test.cjs`. After installation, operators can inspect `select * from hd_ops.checks order by checked_at desc limit 12` and `select taken_at,pg_column_size(payload) from hd_ops.snapshots order by taken_at desc limit 5`. A missing sample for ten minutes, an unhealthy clock, a late backup or an overdue lot needs investigation. No outbound alerts are configured.
+
+Snapshots cover application rows in the same database. They exclude Supabase Auth, object storage, invitation tokens and transient sessions. For a recovery drill, use a separate database with the matching schema, select a snapshot before the incident and expand each JSON array with `jsonb_populate_recordset` against its matching table type. Verify row counts, ownership and purse totals before attempting any production recovery. Independent backups are still needed for database loss.

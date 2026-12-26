@@ -2,12 +2,20 @@ import { createClient, SupabaseClient, RealtimeChannel } from "@supabase/supabas
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-// Enable only after installing the isolated-room migration on staging.
-export const scoped = process.env.NEXT_PUBLIC_ISOLATED_ROOMS === "true";
+// Other installations opt in after installing the schema. The original room
+// stays on its existing RPCs until its auctioneer finishes the session.
+const roomsFlag = process.env.NEXT_PUBLIC_ISOLATED_ROOMS;
+export const multiRoomEnabled = roomsFlag === "true" ||
+  (roomsFlag !== "false" && supabaseUrl?.replace(/\/$/, "") === "https://aynlzotujgogsodepsgd.supabase.co");
 function selectedRoom(){
   if(typeof window==="undefined")return "";
   const url=new URL(window.location.href);
   const spectator=url.searchParams.get("role")==="spectator";
+  if(url.searchParams.get("legacy")==="1" || (url.pathname==="/join" && !url.searchParams.has("auction") && url.hash.includes("invite="))){
+    try{sessionStorage.removeItem("hd.room")}catch{}
+    return "";
+  }
+  if(spectator && !url.searchParams.has("rooms")) return "";
   let cached="";
   try{cached=sessionStorage.getItem("hd.room")||""}catch{}
   const value=url.searchParams.get("auction") || (spectator ? "" : cached);
@@ -15,10 +23,22 @@ function selectedRoom(){
   if(!spectator)try{sessionStorage.setItem("hd.room",value)}catch{}
   return value;
 }
-export const DEFAULT_ROOM_ID = scoped ? selectedRoom() : "psl12-main";
+const selected = multiRoomEnabled ? selectedRoom() : "";
+export const scoped = !!selected;
+export const DEFAULT_ROOM_ID = selected || "psl12-main";
 export function visitRoom(id:string,owner=false){
   sessionStorage.setItem("hd.room",id);
   location.assign(owner?"/auction?auction="+encodeURIComponent(id)+"#squad":"/admin?auction="+encodeURIComponent(id)+"#"+id);
+}
+export async function originalProfile(client:SupabaseClient,userId:string){
+  const profile=await client.from("psl_user_roles").select("role,franchise_id,display_name").eq("user_id",userId).maybeSingle();
+  if(!multiRoomEnabled || profile.error || profile.data || typeof location==="undefined" ||
+      location.pathname==="/join" || new URLSearchParams(location.search).get("role")==="spectator")return profile;
+  const seat=await client.from("hd_seats").select("room_id").eq("user_id",userId)
+    .eq("role","team_owner").order("joined",{ascending:false}).limit(1).maybeSingle();
+  if(seat.error)return {data:null,error:seat.error};
+  if(seat.data)visitRoom(seat.data.room_id,true);
+  return profile;
 }
 export async function scopedProfile(client:SupabaseClient,userId:string) {
   const {data,error}=await client.from("hd_seats").select("role,franchise_id,display_name,room_id")
